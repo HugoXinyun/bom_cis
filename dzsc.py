@@ -282,7 +282,7 @@ if __name__ == '__main__':
     if df0 is not None:
         print("\n返回的 DataFrame：")
         print(df0)
-    df1=hqchip_search('LN3435')
+    df1=hqchip_search('TPS54302DDCR')
     if df1 is not None:
         print("\n返回的 DataFrame：")
         print(df1)
