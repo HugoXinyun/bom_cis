@@ -92,7 +92,6 @@ def val_to_4bit(str_val):
 import pandas as pd
 df1 = pd.DataFrame(columns=['Reference','PCB Footprint','Value', 'Tolerance', 'Voltage', 'Description'])
 def get_part_num(df1):
-    
     pass
 
 
