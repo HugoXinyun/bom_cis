@@ -560,11 +560,11 @@ COLUMNS_ORDER = ['类目','型号','封装','描述','品牌','价格','来源',
 
 # 使用示例
 if __name__ == '__main__':
-    df0 = lcsc_self('0402 4.7K 5% yageo RC')
+    df0 = lcsc_self('0402 4.7K 5% yageo')
     if df0 is not None:
         print("\n lcsc_search返回的 DataFrame：")
         print(df0)
-    df1=hqsc_self('0402 4.7K 5% yageo RC')
+    df1=hqsc_self('0402 4.7K 5% yageo')
     if df1 is not None: 
         print("\n hqchip_search返回的 DataFrame：")
         print(df1)
