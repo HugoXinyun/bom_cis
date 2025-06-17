@@ -1,3 +1,6 @@
+#定义一个参数DataFrame
+import pandas as pd
+from dzsc import lcsc_self,hqsc_self,lcsc_order, hqsc_order,hqsc_sql_get
 #yageo 命名规则
 def val_to_RKM(resistance):
     # 获取输入字符串的最后一位字符（不区分大小写）
@@ -88,34 +91,16 @@ def val_to_4bit(str_val):
         print("val_to_4bit: Invalid input")
         return value
 
-#定义一个参数DataFrame
-import pandas as pd
-df1 = pd.DataFrame(columns=['Reference','PCB Footprint','Value', 'Tolerance', 'Voltage', 'Description'])
+
+df1 = pd.DataFrame(columns=['Part Number','Part Type','Footprint','Value', 'Tolerance', 'Voltage', 'Description',\
+                            'Manufacturer Part Number','Manufacturer','Distributor Part Number','Distributor','Price'])
+
+
+e24_Value = [val_to_e24(str_val) for str_val in e24_values]
+
 def get_part_num(df1):
     pass
 
-
-# 测试示例
-# print(res_to_RKM("1.5M"))  # 输出: 100K
-# print(res_to_RKM("100K"))  # 输出: 100K
-# print(res_to_RKM("1.5K"))  # 输出: 1K5K
-# print(res_to_RKM("100"))   # 输出: 100R
-# print(res_to_RKM("1.5"))   # 输出: 1R5
-# print(res_to_RKM("0.25"))   # 输出: 1R5
-
-# print(val_to_4bit("4.7pF")) 
-# print(val_to_4bit("6pF")) 
-# print(val_to_4bit("0.7pF")) 
-# print(val_to_4bit("100nF"))   
-# print(val_to_4bit("22pF"))   
-# print(val_to_4bit("4.7uF"))  
-# print(val_to_4bit("0.1uF"))  
-# print(val_to_4bit("1.5M"))
-# print(val_to_4bit("100K"))# 输出: 100K
-# print(val_to_4bit("1.5K"))# 输出: 152
-# print(val_to_4bit("100"))#输出: 101
-# print(val_to_4bit("56"))
-# print(val_to_4bit("36.5"))
-# print(val_to_4bit("10"))#输出: 10R
-
+if __name__ == '__main__':
+    get_part_num(df1)
 
