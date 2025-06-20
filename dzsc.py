@@ -30,8 +30,8 @@ def lcsc_self(keyword):
         if response.status_code == 200:
             soup = BeautifulSoup(response.text, 'html.parser')
             # 保存 soup 到文件
-            with open('lcsc_self_soup.html', 'w', encoding='utf-8') as f:
-                f.write(str(soup))
+            # with open('lcsc_self_soup.html', 'w', encoding='utf-8') as f:
+            #     f.write(str(soup))
             #/html/body/div[1]/main/div/div[1]/div/div/div/div[2]/div[1]
             #/html/body/div[1]/main/div/div[1]/div/div/div/div[2]/div[1]/div/section/div/div[1]/div[1]/div[2]
             #/html/body/div[1]/main/div/div[1]/div/div/div/div[2]/div[1]/div/section/div/div[1]/div[1]/div[3]
@@ -515,8 +515,8 @@ def lcsc_order(keyword):
             data = response.json()
             # print(f"lcsc_order返回的json数据：{data}")
             # 保存 data 到文件
-            with open('lcsc_order_data.json', 'w', encoding='utf-8') as f:
-                json.dump(data, f, ensure_ascii=False, indent=4)
+            # with open('lcsc_order_data.json', 'w', encoding='utf-8') as f:
+            #     json.dump(data, f, ensure_ascii=False, indent=4)
             if data['result'][2]['total'] == 0:
                 print("lcsc_order未找到相关商品")
                 return None
@@ -560,7 +560,7 @@ COLUMNS_ORDER = ['类目','型号','封装','描述','品牌','价格','来源',
 
 # 使用示例
 if __name__ == '__main__':
-    df0 = lcsc_self('0402 4.7K 5% yageo')
+    df0 = lcsc_self('0402 100nF 5% 16V yageo')
     if df0 is not None:
         print("\n lcsc_search返回的 DataFrame：")
         print(df0)
