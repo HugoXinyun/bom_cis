@@ -6,6 +6,21 @@ import json
 import traceback
 
 
+def process_final_data(final_data):
+    # 先检查并处理无效键（如None键）
+    if None in final_data:
+        if '型号' not in final_data or final_data['型号'] is None:
+            final_data['型号'] = final_data.pop(None)
+        else:
+            final_data.pop(None)
+    # 补全缺失的必要字段
+    required_columns = ['类目','型号','封装','描述','品牌','价格','来源','编号']
+    for col in required_columns:
+        if col not in final_data:
+            final_data[col] = None
+    # 移除可能的重复字段
+    final_data = {k: v for k, v in final_data.items() if k in required_columns}
+
 def lcsc_self(keyword):
     headers = {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
@@ -70,7 +85,6 @@ def lcsc_self(keyword):
                             dt.get_text(strip=True) if dt else None,
                             dd.get_text(strip=True) if dd else None
                         ])
-
                 # 提取路径2：/div/section/div/div[1]/div[1]/div[3]
                 description_div_element2 = soup.select_one(
                     f'{base_element} > div > section > div > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(3)'
@@ -105,7 +119,8 @@ def lcsc_self(keyword):
 
                 # 处理 des1_data 作为基本属性
                 des1_dict = {item[0]: item[1] for item in des1_data} if des1_data else {}
-
+                
+                
                 # 处理 des2_data 为“描述”列，合并所有参数为一个字符串
                 des2_values = ','.join([item[1] for item in des2_data if len(item) > 1]) if des2_data else None
                 des2_dict = {'描述': des2_values}
@@ -119,15 +134,20 @@ def lcsc_self(keyword):
                     '价格': lowest_price,
                     '来源': '立创现货'
                 }
-
+                # print(f"final_data: {final_data}")
+                process_final_data(final_data)
                 all_data.append(final_data)
                 x += 1  # 继续下一个 div[x]
 
             # 创建 DataFrame
             if all_data:
                 df = pd.DataFrame(all_data)
-                # 设置第一列列名为'型号'
-                df.rename(columns={df.columns[0]: '型号'}, inplace=True)
+                # 确保所有必要列都存在
+                for col in COLUMNS_ORDER:
+                    if col not in df.columns:
+                        df[col] = None
+                # 检查并处理重复列名
+                df = df.loc[:, ~df.columns.duplicated()]
                 # 按照指定列排序
                 try:
                     df = df[COLUMNS_ORDER]
@@ -267,6 +287,7 @@ def hqsc_self(keyword):
                     '价格': lowest_price,
                     '来源': '华秋现货'
                 }
+                process_final_data(final_data)
                 all_data.append(final_data)
                 x += 1  # 继续下一个 div[x]
 
@@ -560,11 +581,11 @@ COLUMNS_ORDER = ['类目','型号','封装','描述','品牌','价格','来源',
 
 # 使用示例
 if __name__ == '__main__':
-    df0 = lcsc_self('0402 100nF 5% 16V yageo')
+    df0 = lcsc_self('0402 100K 1%')
     if df0 is not None:
         print("\n lcsc_search返回的 DataFrame：")
         print(df0)
-    df1=hqsc_self('0402 4.7K 5% yageo')
+    df1=hqsc_self('0402 100K 1%')
     if df1 is not None: 
         print("\n hqchip_search返回的 DataFrame：")
         print(df1)

@@ -131,6 +131,17 @@ def bom_Footprint(df):
     # 定义需要匹配的 BOM_Footprint 封装尺寸
     smd_footprints = ['0201', '0402', '0603', '0805', '0806', '1008', '1206', '1210', '1812', '2010', '2512',
                       '1005', '1608', '2012', '2016', '2520', '3216', '3225', '4832', '5025', '6432']
+    def dzsc_to_df(keyword,row_index,df):
+        dzsc_df=lcsc_self(keyword or '')
+        #把dzsc_df第一行数据 按照对应映射到df中  类目---PartType 型号---ManufacturerPN 描述---Description 品牌---Manufacturer 价格---Price 来源---Distributor 编号---DistributorPN
+        if dzsc_df is not None and not dzsc_df.empty:
+            df.at[row_index, 'PartType'] = dzsc_df.iloc[0]['类目']
+            df.at[row_index, 'ManufacturerPN'] = dzsc_df.iloc[0]['型号']
+            df.at[row_index, 'Description'] = dzsc_df.iloc[0]['描述']
+            df.at[row_index, 'Manufacturer'] = dzsc_df.iloc[0]['品牌']
+            df.at[row_index, 'Price'] = dzsc_df.iloc[0]['价格']
+            df.at[row_index, 'Distributor'] = dzsc_df.iloc[0]['来源']
+            df.at[row_index, 'DistributorPN'] = dzsc_df.iloc[0]['编号'] 
     for row_index, row in df.iterrows():
         # 检查Value是否符合电容或电阻的格式
         is_capacitor = False
@@ -140,7 +151,9 @@ def bom_Footprint(df):
         PartType=None
         cap_val=None
         cap_tol=None
-        cap_dielectric=None      
+        cap_dielectric=None  
+        auto_process = False
+    
         
         if row['Value'] and isinstance(row['Value'], str):
             value = row['Value'].strip().upper()
@@ -180,6 +193,7 @@ def bom_Footprint(df):
         if row['PCB Footprint'] is not None:  # 检查row.iloc[0]是否为None
             # 查找匹配的封装尺寸
             for size in smd_footprints:
+                auto_process = False
                 if size in str(row['PCB Footprint']).upper():
                     if auto_smd_print:#电容、电阻、磁珠  自动匹配BOM 封装
                         df.at[row_index, 'BOM_Footprint'] = size#匹配到封装尺寸到BOM_Footprint列
@@ -215,16 +229,14 @@ def bom_Footprint(df):
                         keyword = f"{df.at[row_index, 'Value'] or ''} {df.at[row_index, 'BOM_Footprint'] or ''} {df.at[row_index, 'Tolerance'] or ''} {PartType}".strip()
                     if auto_smd_print:    
                         print(keyword)
-                        dzsc_df=lcsc_self(keyword or '')
-                        #把dzsc_df第一行数据 按照对应映射到df中  类目---PartType 型号---ManufacturerPN 描述---Description 品牌---Manufacturer 价格---Price 来源---Distributor 编号---DistributorPN
-                        if dzsc_df is not None and not dzsc_df.empty:
-                            df.at[row_index, 'PartType'] = dzsc_df.iloc[0]['类目']
-                            df.at[row_index, 'ManufacturerPN'] = dzsc_df.iloc[0]['型号']
-                            df.at[row_index, 'Description'] = dzsc_df.iloc[0]['描述']
-                            df.at[row_index, 'Manufacturer'] = dzsc_df.iloc[0]['品牌']
-                            df.at[row_index, 'Price'] = dzsc_df.iloc[0]['价格']
-                            df.at[row_index, 'Distributor'] = dzsc_df.iloc[0]['来源']
-                            df.at[row_index, 'DistributorPN'] = dzsc_df.iloc[0]['编号']
+                        dzsc_to_df(keyword,row_index,df)
+                        auto_process = True
+                        break
+            if not auto_process:
+                keyword = f"{df.at[row_index, 'Value'] or ''} {df.at[row_index, 'BOM_Footprint'] or ''}".strip()
+                print(keyword)
+                dzsc_to_df(keyword,row_index,df)
+    # print(df)
     return df
 def lcsc_search(search_str):
 
