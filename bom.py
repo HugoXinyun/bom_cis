@@ -1,6 +1,5 @@
 import sqlite3
 import pandas as pd
-import re
 from dzsc import lcsc_self,hqsc_self,lcsc_order, hqsc_order,hqsc_sql_get
 def sqlite_to_df(db_path):
     """

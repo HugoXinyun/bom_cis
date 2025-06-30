@@ -4,7 +4,8 @@ import pandas as pd
 import urllib  # 添加缺失的urllib模块导入
 import json
 import traceback
-
+from urllib.parse import quote
+# from utils import df_to_sqlite
 
 def process_final_data(final_data):
     # 先检查并处理无效键（如None键）
@@ -21,156 +22,7 @@ def process_final_data(final_data):
     # 移除可能的重复字段
     final_data = {k: v for k, v in final_data.items() if k in required_columns}
 
-def lcsc_self(keyword):
-    headers = {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-        'Accept': 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8',
-        'Accept-Encoding': 'gzip, deflate, br',
-        'Referer': 'https://www.szlcsc.com/'
-    }
-    encoded_keyword = urllib.parse.quote(urllib.parse.quote(keyword))    
-    params = {
-        'k': encoded_keyword,
-        'hot-key': 'STM32'  # 可根据需要修改热键参数
-    }
-
-    try:
-        response = requests.get(
-            'https://so.szlcsc.com/global.html',
-            headers=headers,
-            params=params,
-            timeout=10
-        )
-        #返回lcsc.com搜索结果的第一个器件内容
-        if response.status_code == 200:
-            soup = BeautifulSoup(response.text, 'html.parser')
-            # 保存 soup 到文件
-            # with open('lcsc_self_soup.html', 'w', encoding='utf-8') as f:
-            #     f.write(str(soup))
-            #/html/body/div[1]/main/div/div[1]/div/div/div/div[2]/div[1]
-            #/html/body/div[1]/main/div/div[1]/div/div/div/div[2]/div[1]/div/section/div/div[1]/div[1]/div[2]
-            #/html/body/div[1]/main/div/div[1]/div/div/div/div[2]/div[1]/div/section/div/div[1]/div[1]/div[3]
-            #/html/body/div[1]/main/div/div[1]/div/div/div/div[2]/div[1]/div/section/div/div[3]/ul
-
-            # 查找并打印新指定路径的 ul 元素
-            all_data = []  # 存储所有 div[x] 提取的数据
-            x = 1
-            while True:
-                # 构建当前 div[x] 的 CSS 选择器
-                base_element = (
-                    'div > main > div > div:nth-of-type(1) > div > div > div > '
-                    f'div:nth-of-type(2) > div:nth-of-type({x})'
-                )
-
-                if not soup.select_one(base_element):
-                    break  # 如果当前 div[x] 不存在，则停止循环
-
-                FindNone=soup.select_one('div > main > div > div > div > div:nth-of-type(1)').get_text(strip=True)
-                if FindNone.startswith('没有找到'):
-                    print("lcsc_self未找到相关商品")
-                    return None
-                
-                # 提取路径1：/div/section/div/div[1]/div[1]/div[2]
-                description_div_element1 = soup.select_one(
-                    f'{base_element} > div > section > div > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2)'
-                )
-
-                des1_data = []
-                if description_div_element1:
-                    des1_dls = description_div_element1.select('dl')
-                    for dl in des1_dls:
-                        dt = dl.select_one('dt')
-                        dd = dl.select_one('dd')
-                        des1_data.append([
-                            dt.get_text(strip=True) if dt else None,
-                            dd.get_text(strip=True) if dd else None
-                        ])
-                # 提取路径2：/div/section/div/div[1]/div[1]/div[3]
-                description_div_element2 = soup.select_one(
-                    f'{base_element} > div > section > div > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(3)'
-                )
-                des2_data = []
-                if description_div_element2:
-                    des2_dls = description_div_element2.select('dl')
-                    for dl in des2_dls:
-                        dt = dl.select_one('dt')
-                        dd = dl.select_one('dd')
-                        des2_data.append([
-                            dt.get_text(strip=True) if dt else None,
-                            dd.get_text(strip=True) if dd else None
-                        ])
-
-                # 提取路径3：/div/section/div/div[3]/ul
-                pirce_ul_element =soup.select_one(
-                    f'{base_element} > div > section > div > div:nth-of-type(3) > ul'
-                )
-
-                price_data = []
-                if pirce_ul_element:
-                    li_elements = pirce_ul_element.select('li')
-                    for index, li in enumerate(li_elements):
-                        label_element = li.select_one('label')
-                        inner_span = label_element.select_one('span') if label_element else None
-                        price_span = li.select_one('span.flex-1')
-                        price_data.append([
-                            label_element.get_text(strip=True).replace(inner_span.get_text(strip=True), '').replace('+', '') if label_element else None,
-                            price_span.get_text(strip=True).replace('￥', '') if price_span else None
-                        ])
-
-                # 处理 des1_data 作为基本属性
-                des1_dict = {item[0]: item[1] for item in des1_data} if des1_data else {}
-                
-                
-                # 处理 des2_data 为“描述”列，合并所有参数为一个字符串
-                des2_values = ','.join([item[1] for item in des2_data if len(item) > 1]) if des2_data else None
-                des2_dict = {'描述': des2_values}
-
-                # 处理 price_data 取最后一个价格
-                lowest_price = price_data[-1][1] if price_data else None
-
-                final_data = {
-                    **des1_dict,
-                    **des2_dict,
-                    '价格': lowest_price,
-                    '来源': '立创现货'
-                }
-                # print(f"final_data: {final_data}")
-                process_final_data(final_data)
-                all_data.append(final_data)
-                x += 1  # 继续下一个 div[x]
-
-            # 创建 DataFrame
-            if all_data:
-                df = pd.DataFrame(all_data)
-                # 确保所有必要列都存在
-                for col in COLUMNS_ORDER:
-                    if col not in df.columns:
-                        df[col] = None
-                # 检查并处理重复列名
-                df = df.loc[:, ~df.columns.duplicated()]
-                # 按照指定列排序
-                try:
-                    df = df[COLUMNS_ORDER]
-                    #清理掉型号为None的行
-                    df = df[df['型号'].notna()]
-                except KeyError as e:
-                    print(f"lcsc_self缺少必要列：{e}")
-            else:
-                df = None
-                print("lcsc_self未提取到任何数据")
-
-            return df
-            
-        else:
-            print(f'lcsc_self请求失败，状态码：{response.status_code}')
-            return None
-            
-    except Exception as e:
-        print(f'{traceback.extract_stack(limit=2)[-2].name}{traceback.extract_stack(limit=2)[-2].lineno}请求异常：{str(e)}')
-        return None
-
-
-def hqsc_self(keyword):
+def hqsc_self2(keyword):
     # 对关键词进行双重编码
     encoded_keyword = urllib.parse.quote(urllib.parse.quote(keyword))
     url = f'https://www.hqchip.com/search/{encoded_keyword}.html'
@@ -325,9 +177,9 @@ def hqsc_get_html_nodes(url, div_selector):
         response = requests.get(url, headers=headers, timeout=10)
         if response.status_code == 200:
             soup = BeautifulSoup(response.text, 'html.parser')
-            # #保存 soup 到文件
-            with open('soup_content.html', 'w', encoding='utf-8') as f:
-                f.write(str(soup))
+            # # #保存 soup 到文件
+            # with open('soup_content.html', 'w', encoding='utf-8') as f:
+            #     f.write(str(soup))
             target_div = soup.select_one(div_selector)
             if target_div:
                 return target_div.get_text(strip=True)
@@ -374,8 +226,8 @@ def hqsc_sql_get(keyword):
         if response.status_code == 200:
             result_data = response.json()
             #保存 result_data 到文件
-            with open('result_data.json', 'w', encoding='utf-8') as f:
-                json.dump(result_data, f, ensure_ascii=False, indent=4)
+            # with open('result_data.json', 'w', encoding='utf-8') as f:
+            #     json.dump(result_data, f, ensure_ascii=False, indent=4)
             # 解析 result/goodsList 数据
             all_data = []
             if 'result' in result_data and 'goodsList' in result_data['result']:
@@ -503,27 +355,116 @@ def hqsc_order(keyword):
 
 def lcsc_order(keyword):
     url = 'https://overseas.szlcsc.com/overseas/global/search'
-    keyword = urllib.parse.quote(urllib.parse.quote(keyword))
+    encoded_keyword = quote(keyword)
     params = {
-        'keyword': keyword,
+        'keyword': encoded_keyword,
         'pageNumber': 1,
-        'noShowSelf': 'false',
-        'from': keyword
     }
     headers = {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36',
-        'Accept': 'application/json',
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7',
         'Accept-Encoding': 'gzip, deflate, br, zstd',
-        'Referer': 'https://so.szlcsc.com/',
-        'Origin': 'https://so.szlcsc.com',
+        'Accept-Language': 'zh-CN,zh;q=0.9',
+        'Referer': 'https://m.szlcsc.com/',
+        'Origin': 'https://m.szlcsc.com',
         'Sec-Ch-Ua': '"Google Chrome";v="137", "Chromium";v="137", "Not/A)Brand";v="24"',
         'Sec-Ch-Ua-Mobile': '?0',
         'Sec-Ch-Ua-Platform': '"Windows"',
-        'Sec-Fetch-Dest': 'empty',
-        'Sec-Fetch-Mode': 'cors',
-        'Sec-Fetch-Site': 'same-site'
+        'Sec-Fetch-Dest': 'document',
+        'Sec-Fetch-Mode': 'navigate',
+        'Sec-Fetch-Site': 'none',
+        'Sec-Fetch-User': '?1',
+        'Upgrade-Insecure-Requests': '1',
+        'Cache-Control': 'max-age=0',
+        'x-lc-source': 'h5'
     }
+    try:
+        response = requests.get(
+            url,
+            params=params,
+            headers=headers,
+            timeout=10
+        )
 
+        if response.status_code == 200:
+            data = response.json()
+            # 保存返回的JSON数据到文件
+            # with open('lcsc_order_response.json', 'w', encoding='utf-8') as f:
+            #     json.dump(data, f, ensure_ascii=False, indent=4)    
+            # print(f"lcsc_order返回的json数据：{data}")
+            # 适配新的JSON结构
+            if not data.get('result') or not isinstance(data['result'], list):
+                print("lcsc_order未找到相关商品")
+                return None
+            all_data = []
+            for provider in data['result']:
+                products = provider.get('products', [])
+                for item in products:
+                    # 价格优先取 tieredPrices 最后一档
+                    price = None
+                    if item.get('tieredPrices'):
+                        price = item['tieredPrices'][-1].get('price')
+                    # 描述优先取 selfProductIntro，否则取 productDesc
+                    desc = item.get('selfParamAll') or item.get('selfProductIntro')
+                    # 型号优先取 productCodeManufacturer，否则 productCodeProvider
+                    model = item.get('productCodeManufacturer') or item.get('productCodeProvider')
+                    # 封装优先取 selfStandard，否则 encapsulationModel
+                    standard = item.get('selfStandard') or item.get('encapsulationModel')
+                    all_data.append({
+                        '类目': None,  # 新结构无类目字段，留空
+                        '型号': model,
+                        '封装': standard,
+                        '描述': desc,
+                        '品牌': item.get('brandName'),
+                        '价格': price,
+                        '来源': '立创预定',
+                        '编号': item.get('productCode'),
+                    })
+            if all_data:
+                df = pd.DataFrame(all_data)
+                try:
+                    df = df[COLUMNS_ORDER]
+                    df = df[df['型号'].notna()]
+                except KeyError as e:
+                    print(f"lcsc_order缺少必要列：{e}")
+                return df
+            else:
+                print("lcsc_order未提取到任何数据")
+                return None
+        else:
+            print(f'lcsc_order请求失败，状态码：{response.status_code}')
+            return None
+
+    except Exception as e:
+        print(f'lcsc_order请求异常：{str(e)}')
+        return None
+def lcsc_self(keyword):
+    url = 'https://so.szlcsc.com/phone/p/product/search'
+    encoded_keyword = quote(keyword)
+    params = {
+        'keyword': encoded_keyword,
+        'pageSize': 10,
+        'currPage': 1,
+        'sort': 0
+    }
+    headers = {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36',
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7',
+        'Accept-Encoding': 'gzip, deflate, br, zstd',
+        'Accept-Language': 'zh-CN,zh;q=0.9',
+        'Referer': 'https://m.szlcsc.com/',
+        'Origin': 'https://m.szlcsc.com',
+        'Sec-Ch-Ua': '"Google Chrome";v="137", "Chromium";v="137", "Not/A)Brand";v="24"',
+        'Sec-Ch-Ua-Mobile': '?0',
+        'Sec-Ch-Ua-Platform': '"Windows"',
+        'Sec-Fetch-Dest': 'document',
+        'Sec-Fetch-Mode': 'navigate',
+        'Sec-Fetch-Site': 'none',
+        'Sec-Fetch-User': '?1',
+        'Upgrade-Insecure-Requests': '1',
+        'Cache-Control': 'max-age=0',
+        'x-lc-source': 'h5'
+    }
     try:
         response = requests.get(
             url,
@@ -535,27 +476,125 @@ def lcsc_order(keyword):
         if response.status_code == 200:
             data = response.json()
             # print(f"lcsc_order返回的json数据：{data}")
-            # 保存 data 到文件
-            # with open('lcsc_order_data.json', 'w', encoding='utf-8') as f:
-            #     json.dump(data, f, ensure_ascii=False, indent=4)
-            if data['result'][2]['total'] == 0:
+            if not data.get('result') or not data['result'].get('productList'):
                 print("lcsc_order未找到相关商品")
                 return None
+            goods_list = data['result']['productList']
             all_data = []
-            if 'result' in data and 'products' in data['result'][2] :
-                goods_list = data['result'][2]['products']
-                # print(f"lcsc_order返回的goods_list数据：{goods_list}")
-                for item in goods_list:
-                    all_data.append({
-                        '类目': '',
-                        '型号': item.get('productCodeManufacturer'),
-                        '品牌': item.get('brandName'),
-                        '封装': item.get('selfStandard'),
-                        '编号': item.get('productCode'),
-                        '描述': item.get('selfParamAll'),
-                        '来源': '立创预定',
-                        '价格': item.get('tieredPrices', [[None, None, None, None, None]])[-1].get('price') if item.get('tieredPrices') else None,
-                    })
+            for item in goods_list:
+                # 价格优先取 priceDiscount.priceList 最后一档
+                price = None
+                price_discount = item.get('priceDiscount')
+                if price_discount and price_discount.get('priceList'):
+                    price = price_discount['priceList'][-1].get('price')
+                else:
+                    # 如果没有折扣价格，尝试取 priceList 最后一档
+                    id = item.get('productSignId')
+                    url= f'https://item.szlcsc.com/phone/p/{id}'
+                    response = requests.get(url, headers=headers, timeout=10)
+                    if response.status_code == 200:
+                        item_data = response.json()
+                        if item_data.get('result') and item_data['result'].get('priceList'):
+                            price = item_data['result']['priceList'][-1].get('price')
+                        else:
+                            print(f"lcsc_order未找到价格信息，商品编号：{id}")
+                all_data.append({
+                    '类目': item.get('catalogName'),
+                    '型号': item.get('model'),
+                    '封装': item.get('standard'),
+                    '描述': item.get('name'),
+                    '品牌': item.get('brandName'),
+                    '价格': price,
+                    '来源': '立创自营',
+                    '编号': item.get('code'),
+                })
+
+            if all_data:
+                df = pd.DataFrame(all_data)
+                try:
+                    df = df[COLUMNS_ORDER]
+                    df = df[df['型号'].notna()]
+                except KeyError as e:
+                    print(f"lcsc_order缺少必要列：{e}")
+                return df
+            else:
+                print("lcsc_order未提取到任何数据")
+                return None
+        else:
+            print(f'lcsc_order请求失败，状态码：{response.status_code}')
+            return None
+
+    except Exception as e:
+        print(f'lcsc_order请求异常：{str(e)}')
+        return None
+
+
+def hqsc_self(keyword):
+    url = 'https://m.hqchip.com/ajax/search.html'
+    encoded_keyword = quote(keyword)
+    params = {
+        'keyword': encoded_keyword,
+    }
+    headers = {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36',
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7',
+        'Accept-Encoding': 'gzip, deflate, br, zstd',
+        'Accept-Language': 'zh-CN,zh;q=0.9',
+        'Referer': 'https://m.hqchip.com/search/',
+        'Origin': 'https://m.hqchip.com',
+        'Sec-Ch-Ua': '"Google Chrome";v="137", "Chromium";v="137", "Not/A)Brand";v="24"',
+        'Sec-Ch-Ua-Mobile': '?0',
+        'Sec-Ch-Ua-Platform': '"Windows"',
+        'Sec-Fetch-Dest': 'document',
+        'Sec-Fetch-Mode': 'navigate',
+        'Sec-Fetch-Site': 'none',
+        'Sec-Fetch-User': '?1',
+        'Upgrade-Insecure-Requests': '1',
+        'Cache-Control': 'max-age=0',
+        'x-lc-source': 'h5'
+    }
+    try:
+        response = requests.get(
+            url,
+            params=params,
+            headers=headers,
+            timeout=10
+        )
+
+        if response.status_code == 200:
+            data = response.json()
+            #data保存到文件
+            # with open('hqchip_search_result.json', 'w', encoding='utf-8') as file:
+            #     json.dump(data, file, ensure_ascii=False, indent=4)
+            all_data = []
+            pd_list = data.get('PD', [])
+            for item in pd_list:
+                # 价格优先取 TieredPrice 最后一档
+                price = None
+                if item.get('TieredPrice'):
+                    price = item['TieredPrice'][-1][1]
+                # 型号
+                model = item.get('ModelName') or item.get('goods_name')
+                # 封装
+                encap = item.get('encap') or item.get('encapNorm') or (item.get('attr', {}).get('封装/外壳'))
+                # 描述
+                desc = item.get('Desc') or item.get('goods_desc')
+                # 品牌
+                brand = item.get('brand_name') or (item.get('SelfBrand', {}).get('brand_name')) or item.get('BrandName')
+                # 类目
+                category = item.get('cat_name') or item.get('cat_name1') or item.get('cat_name2') or item.get('GoodsSn')
+                # 编号
+                code = item.get('erpGoodsSn') or item.get('goodsNo') or item.get('goods_no')
+                all_data.append({
+                    '类目': category,
+                    '型号': model,
+                    '封装': encap,
+                    '描述': desc,
+                    '品牌': brand,
+                    '价格': price,
+                    '来源': '华秋自营',
+                    '编号': code,
+                })
 
             if all_data:
                 df = pd.DataFrame(all_data)
@@ -579,16 +618,15 @@ def lcsc_order(keyword):
 # 定义全局变量
 COLUMNS_ORDER = ['类目','型号','封装','描述','品牌','价格','来源','编号']
 
-# 使用示例
 if __name__ == '__main__':
-    df0 = lcsc_self('0402 100K 1%')
-    if df0 is not None:
-        print("\n lcsc_search返回的 DataFrame：")
-        print(df0)
-    df1=hqsc_self('0402 100K 1%')
-    if df1 is not None: 
-        print("\n hqchip_search返回的 DataFrame：")
-        print(df1)
+    # df0 = lcsc_self('0402 100K 1%')
+    # if df0 is not None:
+    #     print("\n lcsc_search返回的 DataFrame：")
+    #     print(df0)
+    # df1=hqsc_self('0402 100K 1%')
+    # if df1 is not None: 
+    #     print("\n hqchip_search返回的 DataFrame：")
+    #     print(df1)
     # df2=hqsc_sql_get('LK1511B')
     # if df2 is not None:
     #     print("\n hqsc_search_v2返回的 DataFrame：")
@@ -597,7 +635,15 @@ if __name__ == '__main__':
     # if df3 is not None:
     #     print("\n hqsc_order返回的 DataFrame：")
     #     print(df3)
-    # df4=lcsc_order('0805 NLCM0805')
-    # if df4 is not None:
-    #     print("\n hqsc_order返回的 DataFrame：")
-    #     print(df4)
+    df4=lcsc_self('1kΩ@100MHz 0402 磁珠')
+    if df4 is not None:
+        print("\n lcsc_order DataFrame：")
+        print(df4)
+    df4=hqsc_self('FPC 0.5-30 LT')
+    if df4 is not None:
+        print("\n hqsc_self DataFrame：")
+        print(df4)
+        #保存f4到excle文件 cis.xlsx 全部以文本方式保存
+
+        df4.to_excel('cis.xlsx', index=False)
+
