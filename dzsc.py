@@ -615,6 +615,28 @@ def hqsc_self(keyword):
         print(f'lcsc_order请求异常：{str(e)}')
         return None
 
+def cis_self(keyword,xlsx_path):
+    """
+    从指定的Excel文件中读取数据，并根据关键词进行筛选。
+    
+    参数:
+    keyword (str): 用于筛选的关键词。
+    xlsx_path (str): Excel文件的路径。
+    
+    返回:
+    pd.DataFrame: 筛选后的DataFrame，包含指定列。
+    """
+    try:
+        df = pd.read_excel(xlsx_path, dtype=str)
+        # 筛选包含关键词的行
+        filtered_df = df[df.apply(lambda row: row.astype(str).str.contains(keyword, case=False).any(), axis=1)]
+        # 只保留指定列
+        filtered_df = filtered_df[COLUMNS_ORDER]
+        return filtered_df
+    except Exception as e:
+        print(f"cis_self函数异常：{e}")
+        return None
+
 # 定义全局变量
 COLUMNS_ORDER = ['类目','型号','封装','描述','品牌','价格','来源','编号']
 
@@ -635,15 +657,20 @@ if __name__ == '__main__':
     # if df3 is not None:
     #     print("\n hqsc_order返回的 DataFrame：")
     #     print(df3)
-    df4=lcsc_self('1kΩ@100MHz 0402 磁珠')
-    if df4 is not None:
-        print("\n lcsc_order DataFrame：")
-        print(df4)
-    df4=hqsc_self('FPC 0.5-30 LT')
-    if df4 is not None:
-        print("\n hqsc_self DataFrame：")
-        print(df4)
-        #保存f4到excle文件 cis.xlsx 全部以文本方式保存
+    # df4=lcsc_self('1kΩ@100MHz 0402 磁珠')
+    # if df4 is not None:
+    #     print("\n lcsc_order DataFrame：")
+    #     print(df4)
+    # df4=hqsc_self('FPC 0.5-30 LT')
+    # if df4 is not None:
+    #     print("\n hqsc_self DataFrame：")
+    #     print(df4)
+    #     #保存f4到excle文件 cis.xlsx 全部以文本方式保存
 
-        df4.to_excel('cis.xlsx', index=False)
-
+    #     df4.to_excel('cis.xlsx', index=False)
+    df5=cis_self('TCS7191CB_MH','cis.xlsx')
+    if df5 is not None: 
+        print("\n cis_self返回的 DataFrame：")
+        print(df5)
+        #保存f5到excle文件 cis.xlsx 全部以文本方式保存
+        # df5.to_excel('cis.xlsx', index=False)

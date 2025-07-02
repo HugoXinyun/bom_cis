@@ -281,7 +281,9 @@ if __name__ == "__main__":
     df=sqlite_to_df('bom.db')
     
     # 检查并添加缺失的列
-    required_columns = ['PartType', 'Description', 'ManufacturerPN', 'Manufacturer', 
+    required_columns = ['Part Reference','PCB Footprint', 'Value', 'BOM_Footprint',
+                       'Tolerance', 'Voltage', 'Quantity',
+                        'PartType', 'Description', 'ManufacturerPN', 'Manufacturer', 
                        'DistributorPN', 'Distributor', 'Price']
     for col in required_columns:
         if col not in df.columns:
