@@ -1,6 +1,8 @@
 import sqlite3
 import pandas as pd
-from dzsc import lcsc_self,hqsc_self,lcsc_order, hqsc_order,hqsc_sql_get
+from dzsc import lcsc_self,hqsc_self,lcsc_order, hqsc_order,hqsc_sql_get,cis_self
+import os
+
 def sqlite_to_df(db_path):
     """
     从SQLite数据库中执行查询并返回DataFrame。
@@ -130,10 +132,10 @@ def bom_Footprint(df):
     # 定义需要匹配的 BOM_Footprint 封装尺寸
     smd_footprints = ['0201', '0402', '0603', '0805', '0806', '1008', '1206', '1210', '1812', '2010', '2512',
                       '1005', '1608', '2012', '2016', '2520', '3216', '3225', '4832', '5025', '6432']
-    def dzsc_to_df(keyword,row_index,df):
-        dzsc_df=lcsc_self(keyword or '')
+    #cis_self, lcsc_self, hqsc_self,lcsc_order, hqsc_order, hqsc_sql_get
+    def dzsc_to_df(row_index,dzsc_df,df):
         #把dzsc_df第一行数据 按照对应映射到df中  类目---PartType 型号---ManufacturerPN 描述---Description 品牌---Manufacturer 价格---Price 来源---Distributor 编号---DistributorPN
-        if dzsc_df is not None and not dzsc_df.empty:
+        if isinstance(dzsc_df, pd.DataFrame) and not dzsc_df.empty:
             df.at[row_index, 'PartType'] = dzsc_df.iloc[0]['类目']
             df.at[row_index, 'ManufacturerPN'] = dzsc_df.iloc[0]['型号']
             df.at[row_index, 'Description'] = dzsc_df.iloc[0]['描述']
@@ -141,6 +143,7 @@ def bom_Footprint(df):
             df.at[row_index, 'Price'] = dzsc_df.iloc[0]['价格']
             df.at[row_index, 'Distributor'] = dzsc_df.iloc[0]['来源']
             df.at[row_index, 'DistributorPN'] = dzsc_df.iloc[0]['编号'] 
+            
     for row_index, row in df.iterrows():
         # 检查Value是否符合电容或电阻的格式
         is_capacitor = False
@@ -152,7 +155,7 @@ def bom_Footprint(df):
         cap_tol=None
         cap_dielectric=None  
         auto_process = False
-    
+
         
         if row['Value'] and isinstance(row['Value'], str):
             value = row['Value'].strip().upper()
@@ -228,59 +231,57 @@ def bom_Footprint(df):
                         keyword = f"{df.at[row_index, 'Value'] or ''} {df.at[row_index, 'BOM_Footprint'] or ''} {df.at[row_index, 'Tolerance'] or ''} {PartType}".strip()
                     if auto_smd_print:    
                         print(keyword)
-                        dzsc_to_df(keyword,row_index,df)
+                        dzsc_df=lcsc_self(keyword)
+                        if dzsc_df is not None and not dzsc_df.empty:
+                            dzsc_to_df(row_index,dzsc_df,df)
                         auto_process = True
                         break
             if not auto_process:
                 keyword = f"{df.at[row_index, 'Value'] or ''} {df.at[row_index, 'BOM_Footprint'] or ''}".strip()
                 print(keyword)
-                dzsc_to_df(keyword,row_index,df)
-    # print(df)
+                dzsc_df=cis_self(keyword, CIS_PATH) 
+                if dzsc_df is not None and not dzsc_df.empty:
+                    dzsc_to_df(row_index,dzsc_df,df)
+                # break    
+    # print(df) break
     return df
-def lcsc_search(search_str):
 
-    # # 拼接字符串
-    # search_str = ' '.join(str(x) for x in row if x is not None)
-    # 调用lcsc方法
-    print(f"正在搜索：{search_str}")
-    result_df_hqchip = lcsc_self(search_str)
-    if result_df_hqchip is  None or  result_df_hqchip.empty:
-        result_df_hqchip = lcsc_order(search_str)
-    # 调用hqsc方法
-    result_df_lcsc = hqsc_self(search_str)
-    if result_df_lcsc is None or result_df_lcsc.empty:
-        result_df_lcsc = hqsc_order(search_str)
-    
-    # 判断并合并结果
-    if result_df_hqchip is not None and not result_df_hqchip.empty:
-        if result_df_lcsc is not None and not result_df_lcsc.empty:
-            result_df = pd.concat([result_df_hqchip, result_df_lcsc], ignore_index=True)
-        else:
-            result_df = result_df_hqchip
-    elif result_df_lcsc is not None and not result_df_lcsc.empty:
-        result_df = result_df_lcsc
+#cis_path = 'D:/Hugo/code/py/bom/cis.db'
+CIS_PATH = 'cis.xlsx'
+# 新增全局变量
+DF_ORDER = ['Item Number', 'Part Reference', 'PCB Footprint', 'BOM_Footprint', 'Value', 'Tolerance', 'Voltage', 'Quantity']
+
+def read_bom_file():
+    """读取bom.bom文件到DataFrame"""
+    if os.path.exists('bom.bom'):
+        try:
+            # 读取文件时指定所有列作为字符串类型
+            df = pd.read_csv('bom.bom', sep='\t', encoding='utf-8', dtype=str)
+        except UnicodeDecodeError:
+            try:
+                df = pd.read_csv('bom.bom', sep='\t', encoding='gb2312', dtype=str)
+            except UnicodeDecodeError:
+                df = pd.read_csv('bom.bom', sep='\t', encoding='latin1', dtype=str)
+        print(f'读取bom.bom文件成功，行数: {len(df)}')
+        #Nan值用空字符串替换
+        df = df.fillna('')
+        #所有列以的格式需要统一为文本方式
+        df = df.applymap(lambda x: str(x))
+        # 重新排列列顺序并保留原始数据中的所有列
+        cols = DF_ORDER + [col for col in df.columns if col not in DF_ORDER]
+        # 只保留存在的列
+        cols = [col for col in cols if col in df.columns]
+        return df[cols]
     else:
-        result_df = None
-
-    # 如果 hqchip_search 和 lcsc_search 都为空，则尝试 hqsc_search_v2
-    if result_df is None or result_df.empty:
-        print("尝试使用 hqsc_sql_get 进行搜索...")
-        result_df = hqsc_sql_get(search_str)
-
-    # 打印返回结果
-    if result_df is not None and not result_df.empty:
-        print(f"搜索 {search_str} 的结果：")
-        print(result_df)
-        print("\n------------------------\n")
-    else:
-        print(f"搜索 {search_str} 没有返回任何结果\n")
+        print("bom.bom文件不存在")
+        return pd.DataFrame(columns=DF_ORDER)
 
 #main函数   
 if __name__ == "__main__":
     # 数据库文件路径
-    df=sqlite_to_df('bom.db')
-    
-    # 检查并添加缺失的列
+    df = read_bom_file()
+    # print(df)
+    # # 检查并添加缺失的列
     required_columns = ['Part Reference','PCB Footprint', 'Value', 'BOM_Footprint',
                        'Tolerance', 'Voltage', 'Quantity',
                         'PartType', 'Description', 'ManufacturerPN', 'Manufacturer', 
