@@ -7,163 +7,6 @@ import traceback
 from urllib.parse import quote
 # from utils import df_to_sqlite
 
-def process_final_data(final_data):
-    # 先检查并处理无效键（如None键）
-    if None in final_data:
-        if '型号' not in final_data or final_data['型号'] is None:
-            final_data['型号'] = final_data.pop(None)
-        else:
-            final_data.pop(None)
-    # 补全缺失的必要字段
-    required_columns = ['类目','型号','封装','描述','品牌','价格','来源','编号']
-    for col in required_columns:
-        if col not in final_data:
-            final_data[col] = None
-    # 移除可能的重复字段
-    final_data = {k: v for k, v in final_data.items() if k in required_columns}
-
-def hqsc_self2(keyword):
-    # 对关键词进行双重编码
-    encoded_keyword = urllib.parse.quote(urllib.parse.quote(keyword))
-    url = f'https://www.hqchip.com/search/{encoded_keyword}.html'
-    
-    headers = {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36',
-        'Accept': 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8',
-        'Accept-Encoding': 'gzip, deflate, br',
-        'Referer': 'https://www.hqchip.com/',
-        'Host': 'www.hqchip.com'
-    }
-
-    try:
-        response = requests.get(
-            url,
-            headers=headers,
-            timeout=10
-        )
-        
-        if response.status_code == 200:
-            soup = BeautifulSoup(response.text, 'html.parser')
-            #保存soup到html文件中
-            # 查找并打印新指定路径的 ul 元素
-            all_data = []  # 存储所有 div[x] 提取的数据
-            x = 2
-            while True:
-                # 构建当前 div[x] 的 CSS 选择器
-                #/html/body/div[7]/div[5]/div/div[2]
-                base_element = (
-                    'body > div:nth-of-type(7) > div:nth-of-type(5) > div > '
-                    f'div:nth-of-type({x})'
-                )
-                # 检查当前 div[x] 是否存在
-                if not soup.select_one(base_element):
-                    break  # 如果当前 div[x] 不存在，则停止循环
-            
-                #/html/body/div[7]/div[5]/div/div[2]/div[2]
-                des1_div = soup.select_one(f'{base_element} > div:nth-of-type(2)')
-
-                if des1_div:
-                    # 提取型号
-                    model_link = des1_div.select_one('.col2 .c1 a')
-                    model_name = model_link.get_text(strip=True) if model_link else None
-                    
-                    # 提取类目（贴片电容（MLCC））
-                    category_link = des1_div.select_one('.col2 .c1 .p_name_type')
-                    category = category_link.get_text(strip=True) if category_link else None
-                    
-                    # 提取品牌
-                    brand_text = None
-                    for p in des1_div.select('.col2 .c1 p'):
-                        if '品牌：' in p.get_text():
-                            brand_link = p.select_one('a')
-                            brand_text = brand_link.get_text(strip=True) if brand_link else None
-                            break
-                    
-                    # 提取封装
-                    package_text = None
-                    for p in des1_div.select('.col2 .c1 p'):
-                        if '封装：' in p.get_text():
-                            package_span = p.select_one('span.tag')
-                            package_text = p.get_text(strip=True).replace('封装：', '') if package_span else None
-                            break
-                    
-                    # 提取描述
-                    description = des1_div.select_one('.col2 .desc')
-                    desc_text = description.get_text(strip=True) if description else None
-                    
-                    # 提取编号
-                    part_number_span = des1_div.select_one('.col2 .tag-describe + div > span')
-                    part_number = part_number_span.get_text(strip=True).replace('编号：', '') if part_number_span else None
-                    
-                    # 构建二维数组
-                    extracted_data = [
-                        ['型号', model_name],
-                        ['类目', category],
-                        ['品牌', brand_text],
-                        ['封装', package_text],
-                        ['描述', desc_text],
-                        ['编号', part_number]
-                    ]
-                else:
-                    print("未找到指定路径下的 div 元素")
-                #price_div /html/body/div[7]/div[5]/div/div[2]/div[3]
-                price_div = soup.select_one(f'{base_element} > div:nth-of-type(3)')
-
-                if price_div:
-                    # 提取所有价格信息
-                    price_rows = price_div.select('.price_list_ctx .price_list tr')
-                    price_data = []
-                    
-                    for row in price_rows:
-                        quantity = row.select_one('td.num')
-                        price = row.select_one('td.price')
-                        
-                        if quantity and price:
-                            quantity_text = quantity.get_text(strip=True)
-                            price_text = price.get_text(strip=True).replace('￥', '')
-                            price_data.append([quantity_text, price_text])
-                    
-                    # print(f"\n价格数据二维数组：")
-                    # print(price_data)
-                else:
-                    print("hqsc_self未找到价格信息")
-
-                # 创建DataFrame
-                data_dict = {item[0]: item[1] for item in extracted_data}
-                
-                # 处理 price_data 取最后一个价格
-                lowest_price = price_data[-1][1] if price_data else None
-
-                final_data = {
-                    **data_dict,
-                    '价格': lowest_price,
-                    '来源': '华秋现货'
-                }
-                process_final_data(final_data)
-                all_data.append(final_data)
-                x += 1  # 继续下一个 div[x]
-
-            # 创建 DataFrame
-            if all_data:
-                df = pd.DataFrame(all_data)
-                # 设置第一列列名为'型号'
-                df.rename(columns={df.columns[0]: '型号'}, inplace=True)
-                # 按照指定列排序
-                try:
-                    df = df[COLUMNS_ORDER]
-                    #清理掉型号为None的行
-                    df = df[df['型号'].notna()]
-                except KeyError as e:
-                    print(f"hqsc_self缺少必要列：{e}")
-            else:
-                df = None
-                print("hqsc_self未提取到任何数据")  
-            return df
-        else:
-            print(f'hqsc_self请求失败，状态码：{response.status_code}')
-            
-    except Exception as e:
-        print(f'hqsc_self请求异常：{str(e)}')
 
 def hqsc_get_html_nodes(url, div_selector):
     headers = {
@@ -484,25 +327,31 @@ def lcsc_self(keyword):
             for item in goods_list:
                 # 价格优先取 priceDiscount.priceList 最后一档
                 price = None
-                price_discount = item.get('priceDiscount')
-                if price_discount and price_discount.get('priceList'):
-                    price = price_discount['priceList'][-1].get('price')
-                else:
-                    # 如果没有折扣价格，尝试取 priceList 最后一档
-                    id = item.get('productSignId')
-                    url= f'https://item.szlcsc.com/phone/p/{id}'
-                    response = requests.get(url, headers=headers, timeout=10)
-                    if response.status_code == 200:
-                        item_data = response.json()
-                        if item_data.get('result') and item_data['result'].get('priceList'):
-                            price = item_data['result']['priceList'][-1].get('price')
-                        else:
-                            print(f"lcsc_order未找到价格信息，商品编号：{id}")
+                ex_param = item.get('standard')+' '
+                # 如果没有折扣价格，尝试取 priceList 最后一档
+                id = item.get('productSignId')
+                url= f'https://item.szlcsc.com/phone/p/{id}'
+                response = requests.get(url, headers=headers, timeout=10)
+                if response.status_code == 200:
+                    item_data = response.json()
+                    if item_data.get('result') and item_data['result'].get('priceList'):
+                        price = item_data['result']['priceList'][-1].get('price')
+                    else:
+                        print(f"lcsc_order未找到价格信息，商品编号：{id}")
+                    if item_data.get('result') and item_data['result'].get('param'):  
+                        if item_data['result']['param'].get('温度系数'):
+                            ex_param += item_data['result']['param']['温度系数']
+                        if item_data['result']['param'].get('工作温度'):
+                            ex_param += item_data['result']['param']['工作温度']
+                        if item_data['result']['param'].get('工作电压'):
+                            ex_param += item_data['result']['param']['工作电压']
+                        if item_data['result']['param'].get('额定电流'):
+                            ex_param += item_data['result']['param']['额定电流']
                 all_data.append({
                     '类目': item.get('catalogName'),
                     '型号': item.get('model'),
                     '封装': item.get('standard'),
-                    '描述': item.get('name'),
+                    '描述': f"{item.get('name')} {ex_param}".strip(),
                     '品牌': item.get('brandName'),
                     '价格': price,
                     '来源': '立创自营',
@@ -511,6 +360,7 @@ def lcsc_self(keyword):
 
             if all_data:
                 df = pd.DataFrame(all_data)
+
                 try:
                     df = df[COLUMNS_ORDER]
                     df = df[df['型号'].notna()]
@@ -598,6 +448,8 @@ def hqsc_self(keyword):
 
             if all_data:
                 df = pd.DataFrame(all_data)
+                #把df中所有列中的的'（' 替换成'(';'）' 替换成')' ;'µ' 替换成'u'
+                df = df.replace({'（': '(', '）': ')', 'µ': 'u'}, regex=True)
                 try:
                     df = df[COLUMNS_ORDER]
                     df = df[df['型号'].notna()]
@@ -641,14 +493,14 @@ def cis_self(keyword,xlsx_path):
 COLUMNS_ORDER = ['类目','型号','封装','描述','品牌','价格','来源','编号']
 
 if __name__ == '__main__':
-    # df0 = lcsc_self('0402 100K 1%')
+    # df0 = lcsc_self('0402 0.1uF 10%  10V')
     # if df0 is not None:
     #     print("\n lcsc_search返回的 DataFrame：")
     #     print(df0)
-    # df1=hqsc_self('0402 100K 1%')
-    # if df1 is not None: 
-    #     print("\n hqchip_search返回的 DataFrame：")
-    #     print(df1)
+    df1=hqsc_self('TF-015-N')
+    if df1 is not None: 
+        print("\n hqsc_self返回的 DataFrame：")
+        print(df1)
     # df2=hqsc_sql_get('LK1511B')
     # if df2 is not None:
     #     print("\n hqsc_search_v2返回的 DataFrame：")
@@ -668,9 +520,9 @@ if __name__ == '__main__':
     #     #保存f4到excle文件 cis.xlsx 全部以文本方式保存
 
     #     df4.to_excel('cis.xlsx', index=False)
-    df5=cis_self('TCS7191CB_MH','cis.xlsx')
-    if df5 is not None: 
-        print("\n cis_self返回的 DataFrame：")
-        print(df5)
-        #保存f5到excle文件 cis.xlsx 全部以文本方式保存
-        # df5.to_excel('cis.xlsx', index=False)
+    # df5=cis_self('TCS7191CB_MH','cis.xlsx')
+    # if df5 is not None: 
+    #     print("\n cis_self返回的 DataFrame：")
+    #     print(df5)
+    #     #保存f5到excle文件 cis.xlsx 全部以文本方式保存
+    #     # df5.to_excel('cis.xlsx', index=False)

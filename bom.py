@@ -131,10 +131,51 @@ def val_to_4bit(str_val):
 def bom_Footprint(df):
     # 定义需要匹配的 BOM_Footprint 封装尺寸
     smd_footprints = ['0201', '0402', '0603', '0805', '0806', '1008', '1206', '1210', '1812', '2010', '2512',
-                      '1005', '1608', '2012', '2016', '2520', '3216', '3225', '4832', '5025', '6432']
+                      '1005', '1608', '2012', '2016', '3216', '3225', '4832', '5025', '6432']
     #cis_self, lcsc_self, hqsc_self,lcsc_order, hqsc_order, hqsc_sql_get
     def dzsc_to_df(row_index,dzsc_df,df):
-        #把dzsc_df第一行数据 按照对应映射到df中  类目---PartType 型号---ManufacturerPN 描述---Description 品牌---Manufacturer 价格---Price 来源---Distributor 编号---DistributorPN
+        # 筛选dzsc_df的匹配顺序和筛选
+        # 1.如果df中的'型号'能和df.at[row_index, 'Value']完全匹配
+        # 2.df.at[row_index, 'Value']有“电容、电阻、磁珠”其中之一的关键字 则判断df中的'描述'能包含df.at[row_index, 'Value'],df.at[row_index, 'Tolerance'],df.at[row_index, 'Voltage'],df.at[row_index, 'BOM_Footprint'] BOM_Footprint需要用空格隔开多个字符串去匹配
+        # 3.如果df中的'型号'能包含df.at[row_index, 'Value']
+
+        def safe_str(val):
+            return str(val).replace(' ', '').upper() if pd.notnull(val) else ''
+
+        value = safe_str(df.at[row_index, 'Value'])
+        tolerance = safe_str(df.at[row_index, 'Tolerance'])
+        voltage = safe_str(df.at[row_index, 'Voltage'])
+        bom_fp = str(df.at[row_index, 'BOM_Footprint']).upper() if pd.notnull(df.at[row_index, 'BOM_Footprint']) else ''
+        fp_list = [fp for fp in bom_fp.split() if fp]
+        parttype = str(df.at[row_index, 'PartType']) if pd.notnull(df.at[row_index, 'PartType']) else ''
+
+        def calc_match(row):
+            mfrpn = safe_str(row.get('型号', ''))
+            desc = safe_str(row.get('描述', ''))
+            # 1. 型号完全匹配
+            if value and value == mfrpn:
+                return 3
+            # 2. 电容/电阻/磁珠，描述包含全部关键字段
+            if any(x in parttype for x in ['电容', '电阻', '磁珠']):
+                conds = [value in desc] if value else []
+                if tolerance:
+                    conds.append(tolerance in desc)
+                if voltage:
+                    conds.append(voltage in desc)
+                if fp_list:
+                    conds.extend([fp in desc for fp in fp_list])
+                if conds and all(conds):
+                    return 2
+            # 3. 型号包含value
+            if value and value in mfrpn:
+                return 1
+            return 0
+
+        dzsc_df = dzsc_df.copy()
+        dzsc_df['__match_score__'] = dzsc_df.apply(calc_match, axis=1)
+        dzsc_df = dzsc_df.sort_values('__match_score__', ascending=False).drop(columns='__match_score__')
+
+        # 只取匹配度最高的那一行
         if isinstance(dzsc_df, pd.DataFrame) and not dzsc_df.empty:
             df.at[row_index, 'PartType'] = dzsc_df.iloc[0]['类目']
             df.at[row_index, 'ManufacturerPN'] = dzsc_df.iloc[0]['型号']
@@ -142,7 +183,7 @@ def bom_Footprint(df):
             df.at[row_index, 'Manufacturer'] = dzsc_df.iloc[0]['品牌']
             df.at[row_index, 'Price'] = dzsc_df.iloc[0]['价格']
             df.at[row_index, 'Distributor'] = dzsc_df.iloc[0]['来源']
-            df.at[row_index, 'DistributorPN'] = dzsc_df.iloc[0]['编号'] 
+            df.at[row_index, 'DistributorPN'] = dzsc_df.iloc[0]['编号']
             
     for row_index, row in df.iterrows():
         # 检查Value是否符合电容或电阻的格式
@@ -165,7 +206,7 @@ def bom_Footprint(df):
                 # 检查剩余字符是否为数字或点
                 if base_value.replace('.', '', 1).isdigit() or (len(base_value) == 0 and base_value != ''):
                     is_capacitor = True
-                    PartType='电容'
+                    df.at[row_index, 'PartType']='电容'
             
             # 检查电阻格式：以'K', 'M', 'R'结尾或整个单元格只含数字和'.'
             if any(value.endswith(suffix) for suffix in ['K', 'M', 'R']):
@@ -173,23 +214,23 @@ def bom_Footprint(df):
                 # 检查剩余字符是否为数字或点
                 if base_value.replace('.', '', 1).isdigit() or (len(base_value) == 0 and base_value != ''):
                     is_resistor = True
-                    PartType='电阻'
+                    df.at[row_index, 'PartType']='电阻'
             elif any(value.endswith(suffix) for suffix in ['UH', 'NH','MH']):
                 base_value = value[:-2]
                 # 检查剩余字符是否为数字或点
                 if base_value.replace('.', '', 1).isdigit() or (len(base_value) == 0 and base_value != ''):
                     is_inductor = True 
-                    PartType='电感'
+                    df.at[row_index, 'PartType']='电感'
             elif any(value.endswith(suffix) for suffix in ['Ω']):
                 base_value = value[:-1]
                 # 检查剩余字符是否为数字或点
                 if base_value.replace('.', '', 1).isdigit() or (len(base_value) == 0 and base_value != ''):
                     is_bean = True 
-                    PartType='磁珠'       
+                    df.at[row_index, 'PartType']='磁珠'       
             elif value.replace('.', '', 1).isdigit():
                 # 检查整个单元格是否只含数字和'.'
                 is_resistor = True
-                PartType='电阻'
+                df.at[row_index, 'PartType']='电阻'
 
         auto_smd_print = is_capacitor or is_resistor or is_bean or is_inductor
         if row['PCB Footprint'] is not None:  # 检查row.iloc[0]是否为None
@@ -219,7 +260,7 @@ def bom_Footprint(df):
                             cap_dielectric = 'X5R' 
                         df.at[row_index, 'BOM_Footprint'] +=' '+cap_dielectric#在BOM_Footprint列后面添加电容的 Dielectric
                         df.at[row_index, 'Tolerance'] =  cap_tol
-                        keyword = f"{df.at[row_index, 'Value'] or ''} {df.at[row_index, 'BOM_Footprint'] or ''} {df.at[row_index, 'Tolerance'] or ''} {df.at[row_index, 'Voltage'] or ''} {PartType}".strip()
+                        keyword = f"{df.at[row_index, 'Value'] or ''} {df.at[row_index, 'BOM_Footprint'] or ''} {df.at[row_index, 'Tolerance'] or ''} {df.at[row_index, 'Voltage'] or ''} {df.at[row_index, 'PartType']}".strip()
                     if is_resistor  and size: 
                         if row['Tolerance'] is None or (isinstance(row['Tolerance'], str) and row['Tolerance'].strip().upper()==''):
                             df.at[row_index, 'Tolerance'] = '5%'#如果电阻的Tolerance为空，默认5%
@@ -228,10 +269,10 @@ def bom_Footprint(df):
                     #         df.at[row_index, 'Tolerance'] = '20%'#如果电感的Tolerance为空，默认20%
 
                     if auto_smd_print and not is_capacitor: 
-                        keyword = f"{df.at[row_index, 'Value'] or ''} {df.at[row_index, 'BOM_Footprint'] or ''} {df.at[row_index, 'Tolerance'] or ''} {PartType}".strip()
+                        keyword = f"{df.at[row_index, 'Value'] or ''} {df.at[row_index, 'BOM_Footprint'] or ''} {df.at[row_index, 'Tolerance'] or ''} {df.at[row_index, 'PartType']}".strip()
                     if auto_smd_print:    
                         print(keyword)
-                        dzsc_df=lcsc_self(keyword)
+                        dzsc_df=hqsc_self(keyword)
                         if dzsc_df is not None and not dzsc_df.empty:
                             dzsc_to_df(row_index,dzsc_df,df)
                         auto_process = True
@@ -239,7 +280,7 @@ def bom_Footprint(df):
             if not auto_process:
                 keyword = f"{df.at[row_index, 'Value'] or ''} {df.at[row_index, 'BOM_Footprint'] or ''}".strip()
                 print(keyword)
-                dzsc_df=cis_self(keyword, CIS_PATH) 
+                dzsc_df=hqsc_self(keyword) 
                 if dzsc_df is not None and not dzsc_df.empty:
                     dzsc_to_df(row_index,dzsc_df,df)
                 # break    
@@ -250,10 +291,12 @@ def bom_Footprint(df):
 CIS_PATH = 'cis.xlsx'
 # 新增全局变量
 DF_ORDER = ['Item Number', 'Part Reference', 'PCB Footprint', 'BOM_Footprint', 'Value', 'Tolerance', 'Voltage', 'Quantity']
+resister_mfr = ['YAGEO','UNI-ROYAL','RALEC','FH','FOJAN','HKR']
+capacitor_mfr = ['YAGEO','SAMSUNG','muRata','FH','Walsin']
 
-def read_bom_file():
+def read_bom_file(file_path):
     """读取bom.bom文件到DataFrame"""
-    if os.path.exists('bom.bom'):
+    if os.path.exists(file_path):
         try:
             # 读取文件时指定所有列作为字符串类型
             df = pd.read_csv('bom.bom', sep='\t', encoding='utf-8', dtype=str)
@@ -275,29 +318,218 @@ def read_bom_file():
     else:
         print("bom.bom文件不存在")
         return pd.DataFrame(columns=DF_ORDER)
+    
+def match_analysis(matched_df):
+    # 匹配分析:定义匹配度  match列为COMPLETE部分匹配 match列为PARTIAL部分匹配 match列为NONE无匹配
+    def safe_str(val):
+        return str(val).replace(' ', '').upper() if pd.notnull(val) else ''
+    for idx, row in matched_df.iterrows():
+        value = safe_str(row.get('Value', ''))
+        tolerance = safe_str(row.get('Tolerance', ''))
+        voltage = safe_str(row.get('Voltage', ''))
+        parttype = safe_str(row.get('PartType', ''))
+        # 注意：BOM_Footprint不能去除空格
+        bom_fp = str(row.get('BOM_Footprint', '')).upper() if pd.notnull(row.get('BOM_Footprint', '')) else ''
+        manufacturerpn = safe_str(row.get('ManufacturerPN', ''))
+        description = safe_str(row.get('Description', ''))
+        match_result = 'NONE'
+        # 完全匹配：Value和ManufacturerPN完全一样
+        if value and value == manufacturerpn:
+            match_result = 'COMPLETE'
+        else:
+            fp_list = bom_fp.split() if bom_fp else []
+            # 电容
+            if '电容' in parttype:
+                if (value and value in description and
+                    all(fp in description for fp in fp_list if fp) and
+                    (not tolerance or tolerance in description) and
+                    (not voltage or voltage in description)):
+                    match_result = 'COMPLETE'
+                elif value and (value in manufacturerpn or value in description):
+                    match_result = 'PARTIAL'
+            # 电阻
+            elif '电阻' in parttype:
+                if (value and value in description and
+                    all(fp in description for fp in fp_list if fp) and
+                    (not tolerance or tolerance in description)):
+                    match_result = 'COMPLETE'
+                elif value and (value in manufacturerpn or value in description):
+                    match_result = 'PARTIAL'
+            # 电感或磁珠
+            elif '电感' in parttype or '磁珠' in parttype:
+                if (value and value in description and
+                    all(fp in description for fp in fp_list if fp) and
+                    (not tolerance or tolerance in description)):
+                    match_result = 'COMPLETE'
+                elif value and (value in manufacturerpn or value in description):
+                    match_result = 'PARTIAL'
+            else:
+                if value and (value in manufacturerpn or value in description):
+                    match_result = 'PARTIAL'
+        matched_df.at[idx, 'match'] = match_result
+    return matched_df
+
+"""
+QT5创建UI:
+1. 创建一个QT5项目，并添加一个窗口。变量：all_df用于存储从文件读取的数据，bom_df用于存储处理NC后的数据,nc_df用于存储NC行数据
+2. 第一行 添加一个QLabel(BOM文件：)，后面跟一个QLineEdit用于显示BOM文件路径。后面跟一个QPushButton，点击按钮时打开一个文件选择器，选择一个BOM文件。后面跟一个QPushButton，点击按钮时读取BOM
+3. 第二行 QRadioButton1让table_view显示all_df；QRadioButton2让table_view显示bom_df；QRadioButton3让table_view显示nc_df；QRadioButton4让table_view显示match_df；
+4. 第三行 按钮-在线匹配：调用bom_Footprint接口返回的DF显示在table_view中；匹配分析按钮：调用match_analysis接口返回的DF显示在table_view中；
+5. 最后一行 qt_table_view用于更新显示BOM数据
+"""
+
+from PyQt5.QtWidgets import (QApplication, QMainWindow, QLabel, QLineEdit, 
+                            QPushButton, QVBoxLayout, QWidget, QFileDialog,
+                            QTableView, QHBoxLayout, QRadioButton, QButtonGroup)
+from PyQt5.QtCore import Qt
+import sys
+
+class BOMWindow(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        # 新增三个DataFrame变量
+        self.all_df = pd.DataFrame()
+        self.bom_df = pd.DataFrame()
+        self.nc_df = pd.DataFrame()
+        self.matched_df= pd.DataFrame()  # 用于存储在线匹配结果
+        self.initUI()
+        
+    def initUI(self):
+        self.setWindowTitle('BOM文件处理')
+        self.setGeometry(100, 100, 800, 600)
+        
+        main_widget = QWidget()
+        self.setCentralWidget(main_widget)
+        main_layout = QVBoxLayout()
+        
+        # 第一行：文件选择部分
+        file_row = QHBoxLayout()
+        file_row.addWidget(QLabel('BOM文件:'))
+        self.file_path_edit = QLineEdit()
+        self.file_path_edit.setReadOnly(True)
+        file_row.addWidget(self.file_path_edit)
+        self.browse_button = QPushButton('浏览...')
+        self.browse_button.clicked.connect(self.browse_file)
+        file_row.addWidget(self.browse_button)
+        self.load_button = QPushButton('读取BOM文件') 
+        self.load_button.clicked.connect(self.load_bom_file)
+        file_row.addWidget(self.load_button)
+
+        # 第二行：四个单选框切换显示不同DataFrame
+        radio_row = QHBoxLayout()
+        self.radio_all = QRadioButton('显示全部')
+        self.radio_bom = QRadioButton('显示BOM')
+        self.radio_nc = QRadioButton('显示NC')
+        self.radio_match = QRadioButton('显示匹配')
+        self.radio_bom.setChecked(True)
+        radio_row.addWidget(self.radio_all)
+        radio_row.addWidget(self.radio_bom)
+        radio_row.addWidget(self.radio_nc)
+        radio_row.addWidget(self.radio_match)
+        self.radio_group = QButtonGroup(self)
+        self.radio_group.addButton(self.radio_all)
+        self.radio_group.addButton(self.radio_bom)
+        self.radio_group.addButton(self.radio_nc)
+        self.radio_group.addButton(self.radio_match)
+        self.radio_all.toggled.connect(lambda: self.show_all_df() if self.radio_all.isChecked() else None)
+        self.radio_bom.toggled.connect(lambda: self.show_bom_df() if self.radio_bom.isChecked() else None)
+        self.radio_nc.toggled.connect(lambda: self.show_nc_df() if self.radio_nc.isChecked() else None)
+        self.radio_match.toggled.connect(lambda: self.show_match_df() if self.radio_match.isChecked() else None)
+
+        # 第三行：在线匹配按钮和匹配分析按钮
+        match_row = QHBoxLayout()
+        self.match_btn = QPushButton('在线匹配')
+        self.match_btn.clicked.connect(self.match_online)
+        match_row.addWidget(self.match_btn)
+        self.analysis_btn = QPushButton('匹配分析')
+        self.analysis_btn.clicked.connect(self.match_analysis_btn)
+        match_row.addWidget(self.analysis_btn)
+
+        # 表格视图
+        self.table_view = QTableView()
+        
+        # 添加到主布局
+        main_layout.addLayout(file_row)
+        main_layout.addLayout(radio_row)
+        main_layout.addLayout(match_row)
+        main_layout.addWidget(self.table_view)
+        main_widget.setLayout(main_layout)
+
+    def browse_file(self):
+        file_path, _ = QFileDialog.getOpenFileName(
+            self, '选择BOM文件', '', 'BOM Files (*.bom);;All Files (*)')
+        if file_path:
+            self.file_path_edit.setText(file_path)
+    
+    def load_bom_file(self):
+        file_path = self.file_path_edit.text()
+        if file_path:
+            try:
+                df = read_bom_file(file_path)
+                required_columns = ['Part Reference','PCB Footprint', 'Value', 'BOM_Footprint',
+                                   'Tolerance', 'Voltage', 'Quantity',
+                                    'PartType', 'Description', 'ManufacturerPN', 'Manufacturer', 
+                                   'DistributorPN', 'Distributor', 'Price','match']
+                for col in required_columns:
+                    if col not in df.columns:
+                        df[col] = None
+                #Nan值用空字符串替换
+                df = df.fillna('')
+                #所有列以的格式需要统一为文本方式
+                df = df.applymap(lambda x: str(x))
+                self.all_df = df
+                nc_mask = nc_lines_find(df)
+                self.nc_df = df[nc_mask].copy()
+                self.bom_df = df[~nc_mask].copy()
+                self.show_bom_df()
+            except Exception as e:
+                print(f"读取文件失败: {str(e)}")
+
+    def show_all_df(self):
+        self.display_df(self.all_df)
+
+    def show_bom_df(self):
+        self.display_df(self.bom_df)
+
+    def show_nc_df(self):
+        self.display_df(self.nc_df)
+
+    def show_match_df(self):
+        self.display_df(self.matched_df)
+
+    def match_online(self):
+        if not self.bom_df.empty:
+            self.matched_df = bom_Footprint(self.bom_df.copy())
+            self.radio_match.setChecked(True)#更改选中
+            self.display_df(self.matched_df)
+        else:
+            print("BOM数据为空，无法匹配。")
+
+    def match_analysis_btn(self):
+        if not self.matched_df.empty:
+            self.matched_df = match_analysis(self.matched_df.copy())
+            self.radio_match.setChecked(True)
+            self.display_df(self.matched_df)
+        else:
+            print("请先进行在线匹配。")
+
+    def display_df(self, df):
+        from PyQt5.QtGui import QStandardItemModel, QStandardItem
+        model = QStandardItemModel()
+        if not df.empty:
+            model.setHorizontalHeaderLabels(df.columns)
+            for row in df.values:
+                items = [QStandardItem(str(item)) for item in row]
+                model.appendRow(items)
+        self.table_view.setModel(model)
+        self.table_view.resizeColumnsToContents()
 
 #main函数   
 if __name__ == "__main__":
-    # 数据库文件路径
-    df = read_bom_file()
-    # print(df)
-    # # 检查并添加缺失的列
-    required_columns = ['Part Reference','PCB Footprint', 'Value', 'BOM_Footprint',
-                       'Tolerance', 'Voltage', 'Quantity',
-                        'PartType', 'Description', 'ManufacturerPN', 'Manufacturer', 
-                       'DistributorPN', 'Distributor', 'Price']
-    for col in required_columns:
-        if col not in df.columns:
-            df[col] = None
+    # 添加QT应用
+    app = QApplication(sys.argv)
+    window = BOMWindow()
+    window.show()
+    # df_bom = bom_Footprint(df_bom)
 
-    nc_lines=nc_lines_find(df)
-    # print(f'Total NC lines:{len(df[nc_lines])}')
-    # print(f'Total BOM lines:{len(df[~nc_lines])}')
-    df_nc = df[nc_lines]
-    df_bom = df[~nc_lines]
-    df_bom = bom_Footprint(df_bom)
-
-    # print(df_bom['BOM_Footprint'])
-    # 将合并后的数据写回数据库
-    df_to_sqlite(df_bom, 'bom1.db')
-
+    sys.exit(app.exec_())
