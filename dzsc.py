@@ -480,6 +480,7 @@ def cis_self(keyword,xlsx_path):
     """
     try:
         df = pd.read_excel(xlsx_path, dtype=str)
+        # print(f"读取的DataFrame：\n{df.head(10)}")
         # 筛选包含关键词的行
         filtered_df = df[df.apply(lambda row: row.astype(str).str.contains(keyword, case=False).any(), axis=1)]
         # 只保留指定列
@@ -520,9 +521,9 @@ if __name__ == '__main__':
     #     #保存f4到excle文件 cis.xlsx 全部以文本方式保存
 
     #     df4.to_excel('cis.xlsx', index=False)
-    # df5=cis_self('TCS7191CB_MH','cis.xlsx')
-    # if df5 is not None: 
-    #     print("\n cis_self返回的 DataFrame：")
-    #     print(df5)
-    #     #保存f5到excle文件 cis.xlsx 全部以文本方式保存
-    #     # df5.to_excel('cis.xlsx', index=False)
+    df5=cis_self('HY-1100E','cis.xlsx')
+    if df5 is not None: 
+        print("\n cis_self返回的 DataFrame：")
+        print(df5)
+        #保存f5到excle文件 cis.xlsx 全部以文本方式保存
+        # df5.to_excel('cis.xlsx', index=False)

@@ -272,7 +272,7 @@ def bom_Footprint(df):
                         keyword = f"{df.at[row_index, 'Value'] or ''} {df.at[row_index, 'BOM_Footprint'] or ''} {df.at[row_index, 'Tolerance'] or ''} {df.at[row_index, 'PartType']}".strip()
                     if auto_smd_print:    
                         print(keyword)
-                        dzsc_df=hqsc_self(keyword)
+                        dzsc_df=lcsc_self(keyword)
                         if dzsc_df is not None and not dzsc_df.empty:
                             dzsc_to_df(row_index,dzsc_df,df)
                         auto_process = True
@@ -280,7 +280,10 @@ def bom_Footprint(df):
             if not auto_process:
                 keyword = f"{df.at[row_index, 'Value'] or ''} {df.at[row_index, 'BOM_Footprint'] or ''}".strip()
                 print(keyword)
-                dzsc_df=hqsc_self(keyword) 
+                dzsc_df=cis_self(keyword,CIS_PATH)
+                #dzsc_df1 dzsc_df2 合并
+                if dzsc_df is  None or  dzsc_df.empty:
+                    dzsc_df = lcsc_self(keyword)
                 if dzsc_df is not None and not dzsc_df.empty:
                     dzsc_to_df(row_index,dzsc_df,df)
                 # break    
