@@ -1,4 +1,3 @@
-
 import sys
 import pandas as pd
 from PyQt5.QtWidgets import (
@@ -41,7 +40,7 @@ class PandasModel(QAbstractTableModel):
         return self._df
 
 class DatabaseViewer(QWidget):
-    def __init__(self):
+    def __init__(self, cis_path="cis.xlsx"):
         super().__init__()
         self.setWindowTitle("Excel数据预览与编辑")
         self.resize(1000, 600)
@@ -51,17 +50,17 @@ class DatabaseViewer(QWidget):
         self.search_model = PandasModel(self.search_df)
         self.init_ui()
 
-        # 程序启动时自动加载cis.xlsx（如果存在且不为空）
+        # 程序启动时自动加载cis_path（如果存在且不为空）
         import os
-        default_path = "cis.xlsx"
-        if os.path.exists(default_path) and os.path.getsize(default_path) > 0:
+        self.cis_path = cis_path
+        if os.path.exists(self.cis_path) and os.path.getsize(self.cis_path) > 0:
             try:
-                self.df = pd.read_excel(default_path)
+                self.df = pd.read_excel(self.cis_path)
                 self.model.setDataFrame(self.df)
-                self.file_path_edit.setText(default_path)
+                self.file_path_edit.setText(self.cis_path)
                 self.save_btn.setEnabled(True)
             except Exception as e:
-                QMessageBox.critical(self, "错误", f"自动加载cis.xlsx失败: {e}")
+                QMessageBox.critical(self, "错误", f"自动加载{self.cis_path}失败: {e}")
 
     def init_ui(self):
         layout = QVBoxLayout()

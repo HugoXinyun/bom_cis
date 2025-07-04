@@ -340,13 +340,13 @@ def lcsc_self(keyword):
                         print(f"lcsc_order未找到价格信息，商品编号：{id}")
                     if item_data.get('result') and item_data['result'].get('param'):  
                         if item_data['result']['param'].get('温度系数'):
-                            ex_param += item_data['result']['param']['温度系数']
+                            ex_param +=' '+item_data['result']['param']['温度系数']
                         if item_data['result']['param'].get('工作温度'):
-                            ex_param += item_data['result']['param']['工作温度']
+                            ex_param +=' '+ item_data['result']['param']['工作温度']
                         if item_data['result']['param'].get('工作电压'):
-                            ex_param += item_data['result']['param']['工作电压']
+                            ex_param +=' '+ item_data['result']['param']['工作电压']
                         if item_data['result']['param'].get('额定电流'):
-                            ex_param += item_data['result']['param']['额定电流']
+                            ex_param +=' '+ item_data['result']['param']['额定电流']
                 all_data.append({
                     '类目': item.get('catalogName'),
                     '型号': item.get('model'),
