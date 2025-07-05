@@ -70,11 +70,13 @@ class DatabaseViewer(QWidget):
         self.file_path_edit = QLineEdit()
         self.file_path_edit.setText("cis.xlsx")
         self.open_btn = QPushButton("打开Excel文件")
+        self.refresh_btn = QPushButton("刷新文件数据")
         self.save_btn = QPushButton("保存到Excel")
         self.save_btn.setEnabled(False)
         file_btn_layout.addWidget(QLabel("当前文件:"))
         file_btn_layout.addWidget(self.file_path_edit)
         file_btn_layout.addWidget(self.open_btn)
+        file_btn_layout.addWidget(self.refresh_btn)
         file_btn_layout.addWidget(self.save_btn)
         layout.addLayout(file_btn_layout)
 
@@ -107,33 +109,93 @@ class DatabaseViewer(QWidget):
         layout.addWidget(QLabel("数据库内容预览/编辑："))
         layout.addWidget(self.sql_table)
 
+        # 增加筛选文本框、筛选按钮、去重按钮
+        filter_layout = QHBoxLayout()
+        self.filter_input = QLineEdit()
+        self.filter_input.setPlaceholderText("输入筛选关键词（支持型号/描述）")
+        self.filter_btn = QPushButton("筛选")
+        self.clear_filter_btn = QPushButton("清除筛选")
+        self.dedup_btn = QPushButton("去除重复（型号+描述）")
+        filter_layout.addWidget(QLabel("筛选："))
+        filter_layout.addWidget(self.filter_input)
+        filter_layout.addWidget(self.filter_btn)
+        filter_layout.addWidget(self.clear_filter_btn)
+        filter_layout.addWidget(self.dedup_btn)
+        layout.addLayout(filter_layout)
+
         self.setLayout(layout)
 
         # 绑定事件
         self.open_btn.clicked.connect(self.open_excel)
         self.save_btn.clicked.connect(self.save_to_excel)
-        self.api_btn.clicked.connect(self.get_online_data)
+        self.refresh_btn.clicked.connect(self.refresh_excel)
 
-        # 双击搜索结果表格，将选中行添加到下方表格
-        self.search_table.doubleClicked.connect(self.add_search_row_to_edit)
-        # 双击数据库表格，弹窗修改内容
-        self.sql_table.doubleClicked.connect(self.edit_sql_table_cell)
-        # 右键菜单：删除当前行
+        # 只在此处绑定右键菜单相关信号
         self.sql_table.setContextMenuPolicy(Qt.CustomContextMenu)
         self.sql_table.customContextMenuRequested.connect(self.show_sql_table_context_menu)
+
+        # 其它表格相关信号
+        self.api_btn.clicked.connect(self.get_online_data)
+        self.filter_btn.clicked.connect(self.apply_filter)
+        self.clear_filter_btn.clicked.connect(self.clear_filter)
+        self.dedup_btn.clicked.connect(self.remove_duplicates)
+        self.search_table.doubleClicked.connect(self.add_search_row_to_edit)
+        self.sql_table.doubleClicked.connect(self.edit_sql_table_cell)
+
+    def refresh_excel(self):
+        file_path = self.file_path_edit.text().strip()
+        if not file_path:
+            file_path = "cis.xlsx"
+            self.file_path_edit.setText(file_path)
+        try:
+            self.df = pd.read_excel(file_path)
+            self.model.setDataFrame(self.df)
+            self.save_btn.setEnabled(True)
+            QMessageBox.information(self, "提示", "刷新成功！")
+        except Exception as e:
+            QMessageBox.critical(self, "错误", f"刷新Excel失败: {e}")
+        # 记录原始df用于清除筛选
+        self._original_df = self.df.copy()
+
+    def apply_filter(self):
+        keyword = self.filter_input.text().strip()
+        if not keyword:
+            return
+        # 支持按“型号”或“描述”列模糊筛选
+        df = self.df
+        cond = pd.Series([False]*len(df))
+        for col in ["型号", "描述"]:
+            if col in df.columns:
+                cond = cond | df[col].astype(str).str.contains(keyword, case=False, na=False)
+        filtered = df[cond].copy()
+        self.model.setDataFrame(filtered)
+
+    def clear_filter(self):
+        # 恢复原始df
+        self.model.setDataFrame(self.df)
+
+    def remove_duplicates(self):
+        # 按型号+描述去重
+        if "型号" in self.df.columns and "描述" in self.df.columns:
+            self.df = self.df.drop_duplicates(subset=["型号", "描述"]).reset_index(drop=True)
+            self.model.setDataFrame(self.df)
 
     def show_sql_table_context_menu(self, pos):
         from PyQt5.QtWidgets import QMenu
         index = self.sql_table.indexAt(pos)
         menu = QMenu()
+        del_action = menu.addAction("删除选择行")
         copy_action = menu.addAction("复制当前行")
-        del_action = menu.addAction("删除当前行")
         insert_action = menu.addAction("插入一行")
         action = menu.exec_(self.sql_table.viewport().mapToGlobal(pos))
         if action == del_action:
-            if index.isValid():
-                row = index.row()
-                self.df = self.df.drop(self.df.index[row]).reset_index(drop=True)
+            # 支持多行选择删除
+            selection = self.sql_table.selectionModel().selectedRows()
+            if selection:
+                rows = sorted([idx.row() for idx in selection], reverse=True)
+                for row in rows:
+                    self.df = self.df.drop(self.df.index[row])
+                self.df = self.df.reset_index(drop=True)
                 self.model.setDataFrame(self.df)
         elif action == insert_action:
             empty_row = pd.DataFrame([["" for _ in self.df.columns]], columns=self.df.columns)
