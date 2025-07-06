@@ -181,7 +181,6 @@ def Value_to_PartType(value):
         if base_value.replace('.', '', 1).isdigit() or (len(base_value) == 0 and base_value != ''):
             parttype='电感'
     #以FB开头的是磁珠
-
     elif any(value.startswith(suffix) for suffix in ['FB']):
         base_value = value[2:]
         # 检查剩余字符是否为数字或点
@@ -191,6 +190,19 @@ def Value_to_PartType(value):
         # 检查整个单元格是否只含数字和'.'
         parttype='电阻'
     return parttype
+def check_endwith_str(value,dict):
+    #把value转换为字符串和大写
+    value=str(value).upper()
+    #把dict的所有字符转换为大写
+    dict=[str(x).upper() for x in dict]
+    for suffix in dict:
+        if value.endswith(suffix):
+            #提取剩余的字符串
+            base_value=value[:-(len(suffix))]
+            # 检查剩余字符是否为数字或点
+            if base_value.replace('.', '', 1).isdigit() or (len(base_value) == 0 and base_value != ''):
+                return True
+    return False
 
 def bom_Footprint(df,online):
     # 定义需要匹配的 BOM_Footprint 封装尺寸
@@ -256,7 +268,7 @@ def bom_Footprint(df,online):
         PartType=None
         cap_val=None
         cap_tol=None
-        cap_dielectric=None  
+        cap_dielectric=None 
         # 检查Value是否符合电容或电阻的格式
         if row['Value'] and isinstance(row['Value'], str):
             value = row['Value'].strip().upper()
@@ -271,43 +283,70 @@ def bom_Footprint(df,online):
                 if size in str(row['PCB Footprint']).upper():
                     if PassiveComp:#电容、电阻、磁珠  自动匹配BOM 封装
                         df.at[row_index, 'BOM_Footprint'] = size#匹配到封装尺寸到BOM_Footprint列
+        if PassiveComp and size:
+            if PartType=='电容'  and size: 
+                cap_val=str_to_val(row['Value'])
+                #Dielectric: # 0<val<1000:为C0G # 1000<val<=100000:为X7R # val>100000:为X5R 
+                # tolerance: # val<10:为'' # val>=10,val<1000:为5% # val>=1000,val<1000000:为10% # val>1000000:为20%
+                if cap_val<10:
+                    cap_tol = ''
+                elif cap_val>=10 and cap_val<1000:
+                    cap_tol = '5%'
+                elif cap_val>=1000 and cap_val<1000000:
+                    cap_tol = '10%'
+                elif cap_val>=1000000:
+                    cap_tol = '20%' 
+                if cap_val<1000:
+                    cap_dielectric = 'C0G'
+                elif cap_val>=1000 and cap_val<=100000: 
+                    cap_dielectric = 'X7R'
+                elif cap_val>100000: 
+                    cap_dielectric = 'X5R'
+                #Voltage为空 则默认为25V
+                if row['Voltage'] is None or (isinstance(row['Voltage'], str) and row['Voltage'].strip().upper()=='') :
+                    row['Voltage'] = '25V'
+                #Voltage格式值不是数字+V 则按照25V
+                elif not check_endwith_str(row['Voltage'],['V']):
+                    df.at[row_index, 'Voltage'] = '25V'
+                #填充ManufacturerPN和Manufacturer列
+                df.at[row_index, 'ManufacturerPN'] = cap_get_pn_yageo(df.at[row_index, 'Value'], df.at[row_index, 'BOM_Footprint'], cap_tol,df.at[row_index, 'Voltage'],cap_dielectric)
+                df.at[row_index, 'Manufacturer']= 'YAGEO国巨'
+                #更改Tolerance列
+                df.at[row_index, 'Tolerance'] =  cap_tol
+            if PartType=='电阻'  and size: 
+                #如果电阻的Tolerance为空，默认5%
+                if row['Tolerance'] is None or (isinstance(row['Tolerance'], str) and row['Tolerance'].strip().upper()=='') :
+                    df.at[row_index, 'Tolerance'] = '5%'
+                #Tolerance格式值不是数字+% 则按照1%
+                elif not check_endwith_str(row['Tolerance'],['%']):
+                    df.at[row_index, 'Tolerance'] = '1%'
+                #填充ManufacturerPN和Manufacturer列
+                df.at[row_index, 'ManufacturerPN'] = resister_get_pn_yageo(df.at[row_index, 'Value'], df.at[row_index, 'BOM_Footprint'], df.at[row_index, 'Tolerance'])
+                df.at[row_index, 'Manufacturer']= 'YAGEO国巨'                
+                # 如果电阻的Value最后一个字符是R/r，则去掉最后一个字符
+                val = row['Value']
+                if isinstance(val, str) and val and val[-1] in ['R', 'r']:
+                    val = val[:-1]
+                # 将Value转换为大写，并加上Ω
+                df.at[row_index, 'Value'] = val.upper() + 'Ω'
 
-        if PartType=='电容'  and size: 
-            cap_val=str_to_val(row['Value'])
-            #Dielectric: # 0<val<1000:为C0G # 1000<val<=100000:为X7R # val>100000:为X5R 
-            # tolerance: # val<10:为'' # val>=10,val<1000:为5% # val>=1000,val<1000000:为10% # val>1000000:为20%
-            if cap_val<10:
-                cap_tol = ''
-            elif cap_val>=10 and cap_val<1000:
-                cap_tol = '5%'
-            elif cap_val>=1000 and cap_val<1000000:
-                cap_tol = '10%'
-            elif cap_val>=1000000:
-                cap_tol = '20%' 
-            if cap_val<1000:
-                cap_dielectric = 'C0G'
-            elif cap_val>=1000 and cap_val<=100000: 
-                cap_dielectric = 'X7R'
-            elif cap_val>100000: 
-                cap_dielectric = 'X5R'
-            df.at[row_index, 'Tolerance'] =  cap_tol
-        if PartType=='电阻'  and size: 
-            if row['Tolerance'] is None or (isinstance(row['Tolerance'], str) and row['Tolerance'].strip().upper()==''):
-                df.at[row_index, 'Tolerance'] = '5%'#如果电阻的Tolerance为空，默认5%
-            # 如果电阻的Value最后一个字符是R/r，则去掉最后一个字符，并加上Ω，否则直接加Ω
-            val = row['Value']
-            if isinstance(val, str) and val and val[-1] in ['R', 'r']:
-                val = val[:-1]
-            df.at[row_index, 'Value'] = val.upper() + 'Ω'
-        if PartType=='磁珠'  and size:  
-            # 处理数值，去除无意义小数点
-            val = str_to_val(row['Value'])
-            if isinstance(val, float) and val.is_integer():
-                val_str = str(int(val))
-            else:
-                val_str = str(val)
-            df.at[row_index, 'Value'] = val_str + 'Ω@100MHz'
-        if PassiveComp and size: 
+            if PartType=='磁珠'  and size:  
+                #填充ManufacturerPN和Manufacturer列
+                df.at[row_index, 'ManufacturerPN'] = bean_get_pn_fh(row['Value'], df.at[row_index, 'BOM_Footprint'])
+                df.at[row_index, 'Manufacturer']= 'FH风华'
+                # 处理数值，去除无意义小数点
+                val = str_to_val(row['Value'])
+                if isinstance(val, float) and val.is_integer():
+                    val_str = str(int(val))
+                else:
+                    val_str = str(val)
+                #Value列后添加单位
+                df.at[row_index, 'Value'] = val_str + 'Ω@100MHz'
+            #电感过于复杂 建议忽略 直接用原厂PN码 普通屏蔽：风华PRS 顺络SWPA 一体成型：顺络WPN
+            if PartType=='电感'  and size:
+                # 填充ManufacturerPN和Manufacturer列
+                # df.at[row_index, 'ManufacturerPN'] = bean_get_pn_fh(row['Value'], df.at[row_index, 'BOM_Footprint'])
+                df.at[row_index, 'Manufacturer']= 'Sunlord顺络'
             keyword = f"{df.at[row_index, 'PartType']} {df.at[row_index, 'Value'] or ''} {df.at[row_index, 'BOM_Footprint'] or ''} {df.at[row_index, 'Tolerance'] or ''}".strip() 
             if PartType=='电容' and size:  
                 keyword+=' '+ (df.at[row_index, 'Voltage'] if df.at[row_index, 'Voltage'] else '')+' '+(cap_dielectric)
@@ -318,19 +357,6 @@ def bom_Footprint(df,online):
                     dzsc_to_df(row_index,dzsc_df,df)
             else:#离线自动填充Description ManufacturerPN Manufacturer
                 df.at[row_index, 'Description'] ='贴片'+keyword
-                if PartType=='电容' and size:
-                    df.at[row_index, 'ManufacturerPN'] = cap_get_pn_yageo(df.at[row_index, 'Value'], df.at[row_index, 'BOM_Footprint'], df.at[row_index, 'Tolerance'],df.at[row_index, 'Voltage'],cap_dielectric)
-                    df.at[row_index, 'Manufacturer']= 'YAGEO国巨'
-                if PartType=='电阻' and size:
-                    df.at[row_index, 'ManufacturerPN'] = resister_get_pn_yageo(df.at[row_index, 'Value'][:-1], df.at[row_index, 'BOM_Footprint'], df.at[row_index, 'Tolerance'])
-                    df.at[row_index, 'Manufacturer']= 'YAGEO国巨'
-                if PartType=='磁珠' and size:
-                    #val必须按照FB+数字值来填写
-                    bean_val=row['Value']
-                    bean_val=bean_val.replace('Ω@100MHz','')
-                    bean_val='FB'+bean_val
-                    df.at[row_index, 'ManufacturerPN'] = bean_get_pn_fh(bean_val, df.at[row_index, 'BOM_Footprint'])
-                    df.at[row_index, 'Manufacturer']= 'FH风华'
             continue
         keyword = f"{df.at[row_index, 'Value'] or ''}".strip()
         # print(keyword)
@@ -341,7 +367,6 @@ def bom_Footprint(df,online):
         if dzsc_df is not None and not dzsc_df.empty:
             dzsc_to_df(row_index,dzsc_df,df) 
     return df
-
 #cis_path = 'D:/Hugo/code/py/bom/cis.db'
 CIS_PATH = 'cis.xlsx'
 # 新增全局变量
