@@ -135,7 +135,7 @@ def cap_get_pn_yageo(value, size,tolerance,Voltage,Dielectric=None):
     elif val <= 10 and val > 4.7:
         prefix = 'C'
     else:
-        prefix = {'1%': 'F', '5%': 'J', '10%': 'K', '20%': 'M'}.get(tolerance, '')
+        prefix = {'1%': 'F', '5%': 'J', '10%': 'K', '20%': 'M','80%': 'Z'}.get(tolerance, '')
     if prefix:
         pn += prefix
     #
@@ -190,6 +190,7 @@ def Value_to_PartType(value):
         # 检查整个单元格是否只含数字和'.'
         parttype='电阻'
     return parttype
+
 def check_endwith_str(value,dict):
     #把value转换为字符串和大写
     value=str(value).upper()
@@ -386,10 +387,10 @@ def read_bom_file(file_path):
             except UnicodeDecodeError:
                 df = pd.read_csv(file_path, sep='\t', encoding='latin1', dtype=str)
         print(f'读取bom.bom文件成功，行数: {len(df)}')
-        #Nan值用空字符串替换
+        # Nan值用空字符串替换
         df = df.fillna('')
-        #所有列以的格式需要统一为文本方式
-        df = df.applymap(lambda x: str(x))
+        # 所有列以的格式需要统一为文本方式
+        df = df.map(lambda x: str(x))  # 替换 applymap 为 map
         # 重新排列列顺序并保留原始数据中的所有列
         cols = DF_ORDER + [col for col in df.columns if col not in DF_ORDER]
         # 只保留存在的列
@@ -753,12 +754,47 @@ class BOMWindow(QMainWindow):
             CIS_PATH= database_path
     def display_df(self, df):
         from PyQt5.QtGui import QStandardItemModel, QStandardItem
+        from PyQt5.QtGui import QColor, QBrush
         model = QStandardItemModel()
         if not df.empty:
             model.setHorizontalHeaderLabels(df.columns)
-            for row in df.values:
-                items = [QStandardItem(str(item)) for item in row]
-                model.appendRow(items)
+            
+            # 定义合规值
+            valid_voltages = ['4V','6.3V','10V','16V','25V','35V','50V','100V','200V','250V','400V','500V','630V','1KV','2KV']
+            valid_tolerances = ['','0.01%','0.02%','0.05%','0.1%','0.25%','0.5%','1%','2%','5%','10%','20%','30%']
+            
+            # 定义土黄色背景
+            warning_color = QColor(255, 255, 153)  # 土黄色
+            
+            for row_idx, row_data in df.iterrows():
+                # 先处理Value来判断PartType
+                part_type = Value_to_PartType(str(row_data.get('Value', ''))) if pd.notna(row_data.get('Value')) else None
+                row_items = []
+                for col_idx, (col_name, value) in enumerate(row_data.items()):
+                    item = QStandardItem(str(value))
+                    
+                    # 根据PartType检查合规性
+                    if part_type == '电容' and col_name == 'Voltage':
+                        print(f'Debug0')  # 确保调试信息正确输出
+                        cleaned_value = str(value).strip().upper() if pd.notna(value) else ''
+                        print(f'Debug1:{cleaned_value}')  # 确保调试信息正确输出
+                        if cleaned_value and cleaned_value not in [v.upper() for v in valid_voltages]:
+                            brush = QBrush(warning_color)
+                            brush.setStyle(Qt.SolidPattern)
+                            print(f'Debug2:{cleaned_value}')  # 确保调试信息正确输出
+                            item.setBackground(brush)
+                
+                    elif part_type == '电阻' and col_name == 'Tolerance':
+                        cleaned_value = str(value).strip().upper() if pd.notna(value) else ''
+                        if cleaned_value and cleaned_value not in [t.upper() for t in valid_tolerances]:
+                            brush = QBrush(warning_color)
+                            brush.setStyle(Qt.SolidPattern)
+                            item.setBackground(brush)
+                        
+                    row_items.append(item)
+                
+                model.appendRow(row_items)
+            
         self.table_view.setModel(model)
         self.table_view.resizeColumnsToContents()
 
