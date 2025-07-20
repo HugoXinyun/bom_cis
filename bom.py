@@ -3,6 +3,11 @@ import os
 from dzsc import lcsc_self,hqsc_self,lcsc_order, hqsc_order,hqsc_sql_get,cis_self
 from cis import DatabaseViewer
 
+
+    # 定义合规值
+valid_voltages = ['4V','6.3V','10V','16V','25V','35V','50V','100V','200V','250V','400V','500V','630V','1KV','2KV']
+valid_tolerances = ['','0.01%','0.02%','0.05%','0.1%','0.25%','0.5%','1%','2%','5%','10%','20%','30%']
+
 def nc_lines_find(df):    
     #Value以NC/ NC- NC_ 开头 
     startswith_nc=df['Value'].str.upper().str.startswith(('NC/', 'NC-', 'NC_'), na=False)
@@ -163,6 +168,7 @@ def bean_get_pn_fh(value, size):
 #根据Value的值判断PartType size
 def Value_to_PartType(value):
     parttype=None
+    value=value.upper()
     # 检查电容格式：以'PF', 'NF', 'UF', 'U', 'P'结尾
     if any(value.endswith(suffix) for suffix in ['PF', 'NF', 'UF', 'U', 'P']):
         base_value = value[:-2] if value.endswith('PF') or value.endswith('NF') or value.endswith('UF') else value[:-1]
@@ -303,11 +309,8 @@ def bom_Footprint(df,online):
                     cap_dielectric = 'X7R'
                 elif cap_val>100000: 
                     cap_dielectric = 'X5R'
-                #Voltage为空 则默认为25V
-                if row['Voltage'] is None or (isinstance(row['Voltage'], str) and row['Voltage'].strip().upper()=='') :
-                    row['Voltage'] = '25V'
-                #Voltage格式值不是数字+V 则按照25V
-                elif not check_endwith_str(row['Voltage'],['V']):
+                # 检查Voltage列是否符合有效电压值
+                if str(row['Voltage']).upper() not in valid_voltages:
                     df.at[row_index, 'Voltage'] = '25V'
                 #填充ManufacturerPN和Manufacturer列
                 df.at[row_index, 'ManufacturerPN'] = cap_get_pn_yageo(df.at[row_index, 'Value'], df.at[row_index, 'BOM_Footprint'], cap_tol,df.at[row_index, 'Voltage'],cap_dielectric)
@@ -315,12 +318,12 @@ def bom_Footprint(df,online):
                 #更改Tolerance列
                 df.at[row_index, 'Tolerance'] =  cap_tol
             if PartType=='电阻'  and size: 
+                #检查Tolerance列是否符合有效公差值
+                if str(row['Tolerance']).upper() not in valid_tolerances:
+                    df.at[row_index, 'Tolerance'] = '1%'
                 #如果电阻的Tolerance为空，默认5%
                 if row['Tolerance'] is None or (isinstance(row['Tolerance'], str) and row['Tolerance'].strip().upper()=='') :
                     df.at[row_index, 'Tolerance'] = '5%'
-                #Tolerance格式值不是数字+% 则按照1%
-                elif not check_endwith_str(row['Tolerance'],['%']):
-                    df.at[row_index, 'Tolerance'] = '1%'
                 #填充ManufacturerPN和Manufacturer列
                 df.at[row_index, 'ManufacturerPN'] = resister_get_pn_yageo(df.at[row_index, 'Value'], df.at[row_index, 'BOM_Footprint'], df.at[row_index, 'Tolerance'])
                 df.at[row_index, 'Manufacturer']= 'YAGEO国巨'                
@@ -759,9 +762,7 @@ class BOMWindow(QMainWindow):
         if not df.empty:
             model.setHorizontalHeaderLabels(df.columns)
             
-            # 定义合规值
-            valid_voltages = ['4V','6.3V','10V','16V','25V','35V','50V','100V','200V','250V','400V','500V','630V','1KV','2KV']
-            valid_tolerances = ['','0.01%','0.02%','0.05%','0.1%','0.25%','0.5%','1%','2%','5%','10%','20%','30%']
+
             
             # 定义土黄色背景
             warning_color = QColor(255, 255, 153)  # 土黄色
@@ -770,18 +771,15 @@ class BOMWindow(QMainWindow):
                 # 先处理Value来判断PartType
                 part_type = Value_to_PartType(str(row_data.get('Value', ''))) if pd.notna(row_data.get('Value')) else None
                 row_items = []
+                #打印value 和 PartType
                 for col_idx, (col_name, value) in enumerate(row_data.items()):
                     item = QStandardItem(str(value))
-                    
                     # 根据PartType检查合规性
                     if part_type == '电容' and col_name == 'Voltage':
-                        print(f'Debug0')  # 确保调试信息正确输出
                         cleaned_value = str(value).strip().upper() if pd.notna(value) else ''
-                        print(f'Debug1:{cleaned_value}')  # 确保调试信息正确输出
                         if cleaned_value and cleaned_value not in [v.upper() for v in valid_voltages]:
                             brush = QBrush(warning_color)
                             brush.setStyle(Qt.SolidPattern)
-                            print(f'Debug2:{cleaned_value}')  # 确保调试信息正确输出
                             item.setBackground(brush)
                 
                     elif part_type == '电阻' and col_name == 'Tolerance':
