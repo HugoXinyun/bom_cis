@@ -290,6 +290,7 @@ def bom_Footprint(df,online):
                 if size in str(row['PCB Footprint']).upper():
                     if PassiveComp:#电容、电阻、磁珠  自动匹配BOM 封装
                         df.at[row_index, 'BOM_Footprint'] = size#匹配到封装尺寸到BOM_Footprint列
+                        
         if PassiveComp and size:
             if PartType=='电容'  and size: 
                 cap_val=str_to_val(row['Value'])
@@ -370,6 +371,32 @@ def bom_Footprint(df,online):
                 dzsc_df = lcsc_self(keyword)
         if dzsc_df is not None and not dzsc_df.empty:
             dzsc_to_df(row_index,dzsc_df,df) 
+    
+    # 把 'Value','BOM_Footprint', 'Tolerance', 'Voltage' 相同的列合并为一列
+    # 合并后的列：'Part Reference' 为所有相同列用',' 连接起来;其他列取第一个
+    # 按照 'Value', 'BOM_Footprint', 'Tolerance', 'Voltage' 分组
+    group_cols = ['BOM_Footprint', 'Value', 'Tolerance', 'Voltage']
+    
+    if not df.empty and all(col in df.columns for col in group_cols):
+        # 定义聚合函数
+        agg_dict = {}
+        for col in df.columns:
+            if col == 'Part Reference':
+                # Part Reference 用逗号连接
+                agg_dict[col] = lambda x: ','.join(x.dropna().astype(str).unique())
+            elif col == 'Quantity':
+                # Quantity 求和
+                agg_dict[col] = lambda x: str(sum(pd.to_numeric(x.dropna(), errors='coerce')))
+            elif col in group_cols:
+                # 分组列保持不变
+                agg_dict[col] = 'first'
+            else:
+                # 其他列取第一个非空值
+                agg_dict[col] = lambda x: x.dropna().iloc[0] if not x.dropna().empty else ''
+        
+        # 执行分组聚合
+        df = df.groupby(group_cols, as_index=False).agg(agg_dict)
+
     return df
 #cis_path = 'D:/Hugo/code/py/bom/cis.db'
 CIS_PATH = 'cis.xlsx'
